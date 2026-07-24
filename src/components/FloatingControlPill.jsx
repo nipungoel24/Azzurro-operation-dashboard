@@ -36,6 +36,8 @@ export default function FloatingControlPill({
     ],
   };
 
+  const actions = views[activeView] || [];
+
   return (
     <div
       className="fixed bottom-6 lg:bottom-8 left-1/2 -translate-x-1/2 z-30 shadow-lg rounded-full flex items-center gap-1.5 lg:gap-2 px-3 lg:px-4 py-2 lg:py-2.5 max-sm:scale-90"

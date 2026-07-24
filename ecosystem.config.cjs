@@ -5,18 +5,18 @@
 module.exports = {
   apps: [
     {
-      name: 'azzurro-dashboard',
+      name: 'azzurro-operations-dashboard',
       script: 'node_modules/.bin/next',
-      args: 'start -p 3000',
+      args: 'start -p 3331',
       cwd: __dirname,
       instances: 1,
       exec_mode: 'fork',
       env: {
         NODE_ENV: 'production',
-        PORT: '3000',
+        PORT: '3331',
         DATABASE_URL: process.env.DATABASE_URL || 'postgresql://user:password@localhost:5432/azzurro_ops?schema=public',
         NEXTAUTH_SECRET: process.env.NEXTAUTH_SECRET || 'azzurro_ops_nextauth_secret_change_me',
-        NEXTAUTH_URL: process.env.NEXTAUTH_URL || 'http://45.76.122.112:3000',
+        NEXTAUTH_URL: process.env.NEXTAUTH_URL || 'http://45.76.122.112:3331',
         GOOGLE_CLIENT_ID: process.env.GOOGLE_CLIENT_ID || '',
         GOOGLE_CLIENT_SECRET: process.env.GOOGLE_CLIENT_SECRET || '',
         DEEPSEEK_API_KEY: process.env.DEEPSEEK_API_KEY,
@@ -34,7 +34,7 @@ module.exports = {
       merge_logs: true,
     },
     {
-      name: 'azzurro-cron',
+      name: 'azzurro-operations-dashboard-cron',
       script: 'scripts/cron.js',
       cwd: __dirname,
       instances: 1,
