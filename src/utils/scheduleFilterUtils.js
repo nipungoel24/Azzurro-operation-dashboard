@@ -25,18 +25,15 @@ export function buildExportFilter(filter) {
     validated.startDate = ts;
     validated.endDate = ts;
   } else if (validated.dateMode === 'this_week') {
-    const { start, end } = (() => {
-      const t = new Date(new Date().toLocaleString('en-US', { timeZone: 'Australia/Sydney' }));
-      const day = t.getDay();
-      const diff = t.getDate() - day + (day === 0 ? -6 : 1);
-      const monday = new Date(t);
-      monday.setDate(diff);
-      const sunday = new Date(monday);
-      sunday.setDate(monday.getDate() + 6);
-      return { start: monday.toISOString().slice(0, 10), end: sunday.toISOString().slice(0, 10) };
-    })();
-    validated.startDate = start;
-    validated.endDate = end;
+    const t = new Date(new Date().toLocaleString('en-US', { timeZone: 'Australia/Sydney' }));
+    const day = t.getDay();
+    const diff = t.getDate() - day + (day === 0 ? -6 : 1);
+    const monday = new Date(t);
+    monday.setDate(diff);
+    const sunday = new Date(monday);
+    sunday.setDate(monday.getDate() + 6);
+    validated.startDate = monday.toISOString().slice(0, 10);
+    validated.endDate = sunday.toISOString().slice(0, 10);
   } else if (validated.dateMode === 'next_seven') {
     validated.startDate = sydneyTodayStr();
     const t = new Date(new Date().toLocaleString('en-US', { timeZone: 'Australia/Sydney' }));
@@ -118,11 +115,19 @@ export function sanitizeForCell(value) {
 export function escapeCSVField(value) {
   if (value == null) return '';
   const str = String(value);
+  let needsQuoting = false;
   if (/^[=+\-@\t\r]/.test(str)) {
-    return '"' + "'" + str.replace(/"/g, '""') + '"';
+    needsQuoting = true;
   }
   if (str.includes(',') || str.includes('"') || str.includes('\n') || str.includes('\r')) {
-    return '"' + str.replace(/"/g, '""') + '"';
+    needsQuoting = true;
+  }
+  let escaped = str.replace(/"/g, '""');
+  if (needsQuoting && /^[=+\-@\t\r]/.test(str)) {
+    escaped = "'" + escaped;
+  }
+  if (needsQuoting || str.includes(',')) {
+    return '"' + escaped + '"';
   }
   return str;
 }

@@ -10,9 +10,12 @@ export function sydneyTodayStr() {
 
 export function toSydneyDate(dateInput) {
   if (!dateInput) return null;
+  if (typeof dateInput === 'string') {
+    const match = dateInput.match(/^\d{4}-\d{2}-\d{2}/);
+    return match ? match[0] : null;
+  }
   try {
-    const sydneyLocalStr = new Date(dateInput + 'T00:00:00').toLocaleString('en-US', { timeZone: SYDNEY_TZ });
-    return new Date(sydneyLocalStr).toISOString().slice(0, 10);
+    return sydneyISO(dateInput);
   } catch {
     return null;
   }

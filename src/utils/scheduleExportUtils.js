@@ -1,6 +1,6 @@
 import { sydneyTodayStr, sydneyISO, sydneyFormatted } from './scheduleDateUtils';
 import { applyExportFilter, escapeCSVField, sanitizeForCell } from './scheduleFilterUtils';
-import { Document, Packer, Paragraph, TextRun, Table, TableRow, TableCell, WidthType, BorderStyle, AlignmentType, HeadingLevel } from 'docx';
+import { Document, Packer, Paragraph, TextRun, Table, TableRow, TableCell, WidthType, BorderStyle, HeadingLevel } from 'docx';
 
 function groupTasksByDate(tasks) {
   const groups = {};
@@ -207,7 +207,7 @@ export async function generateDocx(tasks, filter) {
     const label = date ? sydneyFormatted(date) : 'No scheduled date';
     children.push(
       new Paragraph({
-        text: `\u{1F4C5} ${label} (${dateTasks.length} task${dateTasks.length !== 1 ? 's' : ''})`,
+        text: `${label} (${dateTasks.length} task${dateTasks.length !== 1 ? 's' : ''})`,
         heading: HeadingLevel.HEADING_2,
         spacing: { before: 300, after: 100 },
       })
@@ -274,12 +274,13 @@ const FILTER_STORAGE_KEY = 'schedule_export_filter';
 export function saveExportFilter(filter) {
   try {
     const toStore = { ...filter };
-    sessionStorage.setItem(FILTER_STORAGE_KEY, JSON.stringify(toStore));
+    if (typeof sessionStorage !== 'undefined') sessionStorage.setItem(FILTER_STORAGE_KEY, JSON.stringify(toStore));
   } catch { /* silently ignore */ }
 }
 
 export function loadExportFilter() {
   try {
+    if (typeof sessionStorage === 'undefined') return null;
     const stored = sessionStorage.getItem(FILTER_STORAGE_KEY);
     if (stored) return JSON.parse(stored);
   } catch { /* silently ignore */ }
@@ -288,6 +289,6 @@ export function loadExportFilter() {
 
 export function clearExportFilter() {
   try {
-    sessionStorage.removeItem(FILTER_STORAGE_KEY);
+    if (typeof sessionStorage !== 'undefined') sessionStorage.removeItem(FILTER_STORAGE_KEY);
   } catch { /* silently ignore */ }
 }
