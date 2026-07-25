@@ -58,12 +58,13 @@ export default function Sidebar({
     `w-full flex items-center gap-3 rounded-xl px-3 py-2 text-left text-[13px] transition-all ${active ? (darkMode ? 'bg-white/10 text-white' : 'bg-white text-[#3d3730] shadow-sm') : (darkMode ? 'text-slate-300 hover:bg-white/5 hover:text-white' : 'text-[#877d6c] hover:bg-white/70 hover:text-[#5c5446]')}`
   );
 
-  const handleNav = (view) => { handleNav(view); setMobileOpen(false); };
+  const handleNav = (view) => { setActiveView(view); setMobileOpen(false); };
 
   return (
     <>
       {/* Mobile hamburger */}
       <button
+        type="button"
         onClick={() => setMobileOpen(!mobileOpen)}
         className={`lg:hidden fixed top-4 left-4 z-50 w-10 h-10 rounded-xl flex items-center justify-center shadow-lg ${darkMode ? 'bg-[#24211d] text-slate-300 border border-white/10' : 'bg-white text-slate-700 border border-slate-200'}`}
       >
@@ -89,7 +90,7 @@ export default function Sidebar({
             A
           </h1>
         )}
-        <button 
+        <button type="button"
           onClick={() => setSidebarCollapsed(!sidebarCollapsed)}
           className={`p-1.5 rounded-lg transition-colors cursor-pointer ${darkMode ? 'text-[#a8a090] hover:bg-[#38332c] hover:text-white' : 'text-[#877d6c] hover:bg-[#e7e1d3] hover:text-[#3d3730]'}`}
           title={sidebarCollapsed ? "Expand Sidebar" : "Collapse Sidebar"}
@@ -106,7 +107,7 @@ export default function Sidebar({
           <div className={`border-t my-4 mx-2 ${darkMode ? 'border-slate-800/60' : 'border-slate-100/60'}`} />
         )}
         
-        <button onClick={() => handleNav('board')} className={sidebarBtn(activeView === 'board', 'Sprint Board')} title="Sprint Board">
+        <button type="button" onClick={() => handleNav('board')} className={sidebarBtn(activeView === 'board', 'Sprint Board')} title="Sprint Board">
           <Icons.Board />
           {!sidebarCollapsed && <span className="animate-fade-in font-medium">Sprint Board</span>}
         </button>
@@ -118,19 +119,19 @@ export default function Sidebar({
           <div className={`border-t my-4 mx-2 ${darkMode ? 'border-slate-800/60' : 'border-slate-100/60'}`} />
         )}
 
-        <button onClick={() => handleNav("schedule")} className={sidebarBtn(activeView === 'schedule')} title="Scheduled Activities">
+        <button type="button" onClick={() => handleNav("schedule")} className={sidebarBtn(activeView === 'schedule')} title="Scheduled Activities">
           <NavIcon name="calendar_month" />
           {!sidebarCollapsed && <span className="animate-fade-in font-medium">Scheduled Activities</span>}
         </button>
 
-        <button onClick={() => handleNav("empty-rooms-live")} className={sidebarBtn(activeView === 'empty-rooms-live')} title="Empty Rooms Live">
+        <button type="button" onClick={() => handleNav("empty-rooms-live")} className={sidebarBtn(activeView === 'empty-rooms-live')} title="Empty Rooms Live">
           <NavIcon name="hotel" />
           {!sidebarCollapsed && <span className="animate-fade-in font-medium">Empty Rooms — Live</span>}
         </button>
 
         {/* Facilities Section */}
         <div className="space-y-1">
-          <button
+          <button type="button"
             onClick={() => {
               if (sidebarCollapsed) { handleNav('facilities'); return; }
               setFacilitiesOpen(!facilitiesOpen);
@@ -150,23 +151,23 @@ export default function Sidebar({
 
           {!sidebarCollapsed && facilitiesOpen && (
             <div className={`ml-4 space-y-1 rounded-2xl border px-2 py-2 mt-1 ${darkMode ? 'border-white/8 bg-white/[0.03]' : 'border-[#e7e1d3] bg-white/40'}`}>
-              <button onClick={() => handleNav("facilities")} className={subBtn(activeView === "facilities")}>
+              <button type="button" onClick={() => handleNav("facilities")} className={subBtn(activeView === "facilities")}>
                 <NavIcon name="construction" />
                 <span className="font-medium">All Facilities</span>
               </button>
-              <button onClick={() => handleNav("property-inventory")} className={subBtn(activeView === "property-inventory")}>
+              <button type="button" onClick={() => handleNav("property-inventory")} className={subBtn(activeView === "property-inventory")}>
                 <NavIcon name="apartment" />
                 <span className="font-medium">Property Overview</span>
               </button>
-              <button onClick={() => handleNav("room-inventory")} className={subBtn(activeView === "room-inventory")}>
+              <button type="button" onClick={() => handleNav("room-inventory")} className={subBtn(activeView === "room-inventory")}>
                 <NavIcon name="door_front" />
                 <span className="font-medium">Room Inventory</span>
               </button>
-              <button onClick={() => handleNav("bathroom-inventory")} className={subBtn(activeView === "bathroom-inventory")}>
+              <button type="button" onClick={() => handleNav("bathroom-inventory")} className={subBtn(activeView === "bathroom-inventory")}>
                 <NavIcon name="shower" />
                 <span className="font-medium">Bathroom Inventory</span>
               </button>
-              <button onClick={() => handleNav("review-queue")} className={subBtn(activeView === "review-queue")}>
+              <button type="button" onClick={() => handleNav("review-queue")} className={subBtn(activeView === "review-queue")}>
                 <NavIcon name="rate_review" />
                 <span className="font-medium">Review Queue</span>
               </button>
@@ -174,17 +175,17 @@ export default function Sidebar({
           )}
         </div>
 
-        <button onClick={() => handleNav("handoffs")} className={sidebarBtn(activeView === 'handoffs')} title="Shift Handoffs">
+        <button type="button" onClick={() => handleNav("handoffs")} className={sidebarBtn(activeView === 'handoffs')} title="Shift Handoffs">
           <NavIcon name="swap_horiz" />
           {!sidebarCollapsed && <span className="animate-fade-in font-medium">Shift Handoffs</span>}
         </button>
 
-        <button onClick={() => handleNav("history")} className={sidebarBtn(activeView === 'history')} title="Activity History">
+        <button type="button" onClick={() => handleNav("history")} className={sidebarBtn(activeView === 'history')} title="Activity History">
           <NavIcon name="history" />
           {!sidebarCollapsed && <span className="animate-fade-in font-medium">Activity History</span>}
         </button>
 
-        <button onClick={() => handleNav("guide")} className={sidebarBtn(activeView === 'guide')} title="Usage Guide">
+        <button type="button" onClick={() => handleNav("guide")} className={sidebarBtn(activeView === 'guide')} title="Usage Guide">
           <NavIcon name="book" />
           {!sidebarCollapsed && <span className="animate-fade-in font-medium">Usage Guide</span>}
         </button>
@@ -196,7 +197,7 @@ export default function Sidebar({
           <div className={`border-t my-6 mx-2 ${darkMode ? 'border-slate-800/60' : 'border-slate-100/60'}`} />
         )}
         
-        <button onClick={openCreateTaskModal} className={sidebarBtn(false, 'New Task')} title="New Task">
+        <button type="button" onClick={openCreateTaskModal} className={sidebarBtn(false, 'New Task')} title="New Task">
           <Icons.Plus />
           {!sidebarCollapsed && <span className="animate-fade-in font-medium">New Task</span>}
         </button>
@@ -228,13 +229,13 @@ export default function Sidebar({
               <div className="flex-1 min-w-0">
                 <p className={`text-[10px] font-medium leading-none mb-1 ${darkMode ? 'text-slate-400' : 'text-slate-650'}`}>Logged in as:</p>
                 <p className={`text-[12px] font-bold truncate ${darkMode ? 'text-slate-200' : 'text-[#5c5446]'}`}>{userEmail}</p>
-                <button onClick={handleLogout} className="text-[11px] text-red-500 hover:text-red-750 transition-colors font-extrabold cursor-pointer mt-1 block">
+                <button type="button" onClick={handleLogout} className="text-[11px] text-red-500 hover:text-red-750 transition-colors font-extrabold cursor-pointer mt-1 block">
                   Logout
                 </button>
               </div>
             </div>
 
-            <button onClick={toggleDarkMode} className={`w-full flex items-center rounded-lg transition-all text-[14px] cursor-pointer gap-4 px-3 py-2.5 ${darkMode ? 'text-[#a8a090] hover:bg-[#38332c] hover:text-white' : 'text-[#877d6c] hover:bg-[#e7e1d3] hover:text-[#5c5446]'}`} title="Toggle Dark Mode">
+            <button type="button" onClick={toggleDarkMode} className={`w-full flex items-center rounded-lg transition-all text-[14px] cursor-pointer gap-4 px-3 py-2.5 ${darkMode ? 'text-[#a8a090] hover:bg-[#38332c] hover:text-white' : 'text-[#877d6c] hover:bg-[#e7e1d3] hover:text-[#5c5446]'}`} title="Toggle Dark Mode">
               {darkMode ? <Icons.Sun /> : <Icons.Moon />}
               <span className="font-medium">{darkMode ? 'Light Theme' : 'Dark Theme'}</span>
             </button>
@@ -251,10 +252,10 @@ export default function Sidebar({
             <span className={`w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold shadow-xs cursor-help ${darkMode ? 'bg-slate-800 text-slate-200' : 'bg-slate-200 text-slate-800'}`} title={`${userName} - Logged in as ${userEmail}`}>
               {initials}
             </span>
-            <button onClick={toggleDarkMode} className={`p-1.5 rounded transition-colors cursor-pointer ${darkMode ? 'text-[#a8a090] hover:bg-[#38332c] hover:text-white' : 'text-[#877d6c] hover:bg-[#e7e1d3]'}`} title="Toggle Dark Mode">
+            <button type="button" onClick={toggleDarkMode} className={`p-1.5 rounded transition-colors cursor-pointer ${darkMode ? 'text-[#a8a090] hover:bg-[#38332c] hover:text-white' : 'text-[#877d6c] hover:bg-[#e7e1d3]'}`} title="Toggle Dark Mode">
               {darkMode ? <Icons.Sun /> : <Icons.Moon />}
             </button>
-            <button onClick={handleLogout} className="text-[11px] text-red-500 hover:text-red-750 transition-colors font-extrabold cursor-pointer" title="Logout">
+            <button type="button" onClick={handleLogout} className="text-[11px] text-red-500 hover:text-red-750 transition-colors font-extrabold cursor-pointer" title="Logout">
               Exit
             </button>
           </div>

@@ -45,6 +45,15 @@ const CB_ENV_KEY_MAP = {
   '311268': 'CB_KEY_PYRMONT',
 };
 
+const PROPERTY_SHORT_LABELS = {
+  'Potts Point': 'PP',
+  'Surry Hills': 'Flinders',
+  'Darling Harbour': 'Allen',
+  'Central Sydney': 'Central',
+  'The Pyrmont Budget Hotel': 'Pyrmont',
+  'Olympic Hotel': 'Olympic',
+};
+
 function getApiKey(propId) {
   return process.env[CB_ENV_KEY_MAP[propId]] || null;
 }
@@ -59,7 +68,7 @@ function isExcludedBooking(res) {
   return EXCLUDED_STATUSES.has(s);
 }
 
-function isActiveBooking(res) {
+export function isActiveBooking(res) {
   const s = (res.status || '').toLowerCase().replace(/[\s-]/g, '_');
   return ACTIVE_STATUSES.has(s);
 }
@@ -90,7 +99,7 @@ async function cbFetch(path, params, apiKey, label) {
         return data;
       }
       if (resp.status === 401 || resp.status === 403) {
-        console.error(`[${label}] Auth failed (${resp.status}) — API key may be expired or revoked`);
+        console.error(`[${label}] Auth failed (${resp.status})`);
         return null;
       }
       lastErr = new Error(`status=${resp.status}`);
@@ -157,7 +166,7 @@ async function cbFetchAllUnassigned(propId, apiKey) {
   let allRooms = [], totalUnassigned = 0, page = 1, fetchFailed = false, errorDetail = null;
   const MAX_PAGES = 20;
   while (page <= MAX_PAGES) {
-    const data = await cbFetch('getRoomsUnassigned', { propertyID: propId, pageNumber: page }, apiKey, `Unassigned ${propId} page ${page}`);
+    const data = await cbFetch('getRoomsUnassigned', { propertyID: propId, pageNumber: page, pageSize: 100 }, apiKey, `Unassigned ${propId} page ${page}`);
     if (!data) { fetchFailed = true; errorDetail = 'API returned null/empty response'; break; }
 
     let dataList = [];
@@ -175,7 +184,7 @@ async function cbFetchAllUnassigned(propId, apiKey) {
 
     if (!dataList.length) {
       if (total > 0 && page === 1) {
-        errorDetail = `API total=${total} but page 1 returned no items — check property setup in Cloudbeds`;
+        errorDetail = `API total=${total} but page 1 returned no items`;
         fetchFailed = true;
       }
       break;
@@ -197,7 +206,7 @@ async function cbFetchAllUnassigned(propId, apiKey) {
     page++;
   }
   if (page > MAX_PAGES) {
-    errorDetail = `Exceeded max pages (${MAX_PAGES}) — possible API issue`;
+    errorDetail = `Exceeded max pages (${MAX_PAGES})`;
   }
   return { allRooms, totalUnassigned, fetchFailed, errorDetail };
 }
@@ -214,7 +223,7 @@ async function cbFetchAllRooms(propId, apiKey) {
 
     allRooms.push(...dataList.map(r => ({
       ...r,
-      roomTypeName: r.roomTypeName || r.roomTypeName || 'Unknown',
+      roomTypeName: r.roomTypeName || 'Unknown',
       roomTypeID: r.roomTypeID || null,
       roomBlocked: r.roomBlocked || false,
     })));
@@ -339,51 +348,199 @@ async function cbFetchProperty(prop, dateStr) {
   }
 }
 
-function getBaseRoomName(roomName) {
-  if (!roomName) return roomName;
-  const m = roomName.match(/^(.*?)\.(\d+)$/);
-  if (m && m[2].length <= 2) return m[1];
-  return roomName;
+function parseBedName(roomName, propertyType) {
+  if (!roomName) return { baseName: roomName, bedSuffix: null, isBed: false };
+  const name = String(roomName).trim();
+
+  if (propertyType === 'hotel') {
+    return { baseName: name, bedSuffix: null, isBed: false };
+  }
+
+  const m = name.match(/^(.*?)\.(\d+)$/);
+  if (m && m[2].length <= 2) {
+    return { baseName: m[1].trim(), bedSuffix: m[2], isBed: true, original: name };
+  }
+
+  return { baseName: name, bedSuffix: null, isBed: false, original: name };
+}
+
+function normalizeRoomId(room) {
+  if (!room) return null;
+  return String(room.roomID || room.roomId || room.id || room.roomName || '').toLowerCase();
+}
+
+function normalizeRoomName(room) {
+  if (!room) return '';
+  return String(room.roomName || room.roomNumber || '').trim().toLowerCase();
+}
+
+function buildReservationRoomMatchMap(tonightReservations) {
+  const occupiedRoomNames = new Set();
+  const occupiedRoomIds = new Set();
+
+  for (const res of (tonightReservations || [])) {
+    if (!isActiveBooking(res)) continue;
+    for (const r of (res.rooms || [])) {
+      const name = normalizeRoomName(r);
+      const id = normalizeRoomId(r);
+      if (name) occupiedRoomNames.add(name);
+      if (id && id !== 'undefined' && id !== 'null') occupiedRoomIds.add(id);
+    }
+  }
+  return { occupiedRoomNames, occupiedRoomIds };
+}
+
+function isBedOccupied(bedItem, occupiedNames, occupiedIds) {
+  const bedName = normalizeRoomName(bedItem);
+  const bedId = normalizeRoomId(bedItem);
+
+  if (bedId && occupiedIds.has(bedId)) return true;
+  if (bedName && occupiedNames.has(bedName)) return true;
+
+  const parsed = parseBedName(bedItem.roomName, null);
+  if (parsed.baseName && occupiedNames.has(parsed.baseName.toLowerCase())) return true;
+
+  return false;
 }
 
 function cbProcessProperty(p, dateStr) {
-  const roomTypeMap = {}, blockedTypeMap = {};
-  const seenRooms = new Set(), seenBlockedRooms = new Set();
-  let totalBlockedUnique = 0, testRoomsCount = 0, privateRoomsCount = 0;
   const isHotelMode = p.propertyType === 'hotel';
+  const warnings = [];
+
+  const allBeds = [];
+  let testRoomsCount = 0, privateRoomsCount = 0, blockedBeds = 0;
 
   for (const r of (p.allRooms || [])) {
-    const rName = r.roomName || '';
-    const baseName = isHotelMode ? rName : getBaseRoomName(rName);
+    const rName = String(r.roomName || '');
     const rtName = r.roomTypeName || 'Other';
-    const rId = r.roomID;
+    const rtId = Number(r.roomTypeID);
     const isBlocked = r.roomBlocked === true;
 
     if (!isBlocked && (rName.toUpperCase().includes('TEST') || rtName.toUpperCase().includes('TEST'))) {
       testRoomsCount++;
       continue;
     }
-    const rtId = Number(r.roomTypeID);
+
     const isExplicitPrivate = EXPLICIT_PRIVATE_ROOM_TYPE_IDS.has(rtId);
     if (!isHotelMode && !isBlocked && (isExplicitPrivate || (rtName.toUpperCase().includes('PRIVATE') && !rtName.toUpperCase().includes('DOUBLE')))) {
       privateRoomsCount++;
       continue;
     }
+
     if (isBlocked) {
-      if (!seenBlockedRooms.has(baseName)) { totalBlockedUnique++; seenBlockedRooms.add(baseName); }
-      if (!blockedTypeMap[rtName]) blockedTypeMap[rtName] = [];
-      if (!blockedTypeMap[rtName].includes(baseName)) blockedTypeMap[rtName].push(baseName);
-    } else {
-      if (seenRooms.has(baseName)) continue;
-      seenRooms.add(baseName);
-      if (!roomTypeMap[rtName]) roomTypeMap[rtName] = [];
-      roomTypeMap[rtName].push(baseName);
+      blockedBeds++;
+      continue;
+    }
+
+    const parsed = parseBedName(rName, p.propertyType);
+
+    allBeds.push({
+      bedId: r.roomID || null,
+      bedName: rName,
+      externalRoomId: r.roomID ? String(r.roomID) : null,
+      roomTypeName: rtName,
+      roomTypeID: rtId || null,
+      baseName: parsed.baseName,
+      bedSuffix: parsed.bedSuffix,
+      isBed: parsed.isBed,
+      isBlocked: false,
+      raw: r,
+    });
+  }
+
+  const { occupiedRoomNames, occupiedRoomIds } = buildReservationRoomMatchMap(p.tonightReservations);
+
+  for (const bed of allBeds) {
+    bed.occupied = isBedOccupied(
+      { roomName: bed.bedName, roomID: bed.bedId },
+      occupiedRoomNames,
+      occupiedRoomIds
+    );
+    if (!bed.occupied && bed.baseName !== bed.bedName) {
+      const baseOccupied = occupiedRoomNames.has(bed.baseName.toLowerCase());
+      if (baseOccupied) bed.occupied = true;
     }
   }
 
-  const bedsVacant = p.roomsFetchFailed
-    ? null
-    : p.totalUnassigned - totalBlockedUnique - testRoomsCount - privateRoomsCount;
+  const roomMap = new Map();
+
+  for (const bed of allBeds) {
+    const key = `${bed.baseName}::${bed.roomTypeName}`;
+    if (!roomMap.has(key)) {
+      roomMap.set(key, {
+        roomName: bed.baseName,
+        roomTypeName: bed.roomTypeName,
+        totalBeds: 0,
+        emptyBedCount: 0,
+        occupiedBedCount: 0,
+        emptyBeds: [],
+        occupiedBeds: [],
+        allBeds: [],
+        isHotelRoom: isHotelMode,
+      });
+    }
+    const room = roomMap.get(key);
+    room.totalBeds++;
+    room.allBeds.push(bed);
+    if (bed.occupied) {
+      room.occupiedBedCount++;
+      room.occupiedBeds.push({
+        bedId: bed.bedId,
+        bedName: bed.bedName,
+        externalRoomId: bed.externalRoomId,
+      });
+    } else {
+      room.emptyBedCount++;
+      room.emptyBeds.push({
+        bedId: bed.bedId,
+        bedName: bed.bedName,
+        externalRoomId: bed.externalRoomId,
+      });
+    }
+  }
+
+  const fullyEmptyRooms = [];
+  const roomsWithVacancies = [];
+
+  for (const [, room] of roomMap) {
+    room.roomId = room.allBeds[0]?.bedId || null;
+
+    if (room.emptyBedCount === room.totalBeds) {
+      fullyEmptyRooms.push(room);
+    } else if (room.emptyBedCount > 0) {
+      roomsWithVacancies.push(room);
+    }
+  }
+
+  const flatEmptyBeds = [];
+  for (const room of fullyEmptyRooms) {
+    for (const bed of room.emptyBeds) {
+      flatEmptyBeds.push({
+        ...bed,
+        roomName: room.roomName,
+        roomTypeName: room.roomTypeName,
+      });
+    }
+  }
+  for (const room of roomsWithVacancies) {
+    for (const bed of room.emptyBeds) {
+      flatEmptyBeds.push({
+        ...bed,
+        roomName: room.roomName,
+        roomTypeName: room.roomTypeName,
+      });
+    }
+  }
+
+  if (p.roomsFetchFailed && allBeds.length === 0) {
+    warnings.push('Room-fetch failed; empty-room data may be incomplete');
+  }
+  if (p.tonightFetchFailed) {
+    warnings.push('Tonight reservations fetch failed; occupancy data may be incomplete');
+  }
+  if (allBeds.length === 0 && !isHotelMode && p.totalUnassigned > 0) {
+    warnings.push(`API reported ${p.totalUnassigned} unassigned beds but no bed-level data was returned`);
+  }
 
   const tonightActive = (p.tonightReservations || []).filter(r => isActiveBooking(r));
   const occupied = tonightActive.reduce((sum, r) => sum + ((r.rooms || []).length || 1), 0);
@@ -394,33 +551,46 @@ function cbProcessProperty(p, dateStr) {
   const effectiveCapacity = p.capacity > 0 ? p.capacity : (dashTotal || p.capacity);
 
   const apiSuspect = p.tonightFetchFailed === true ||
-    (effectiveOccupied === 0 && (bedsVacant ?? effectiveCapacity) < effectiveCapacity);
+    (effectiveOccupied === 0 && (p.totalUnassigned ?? 0) > 0 && effectiveCapacity > 0);
   const roomsSuspect = p.roomsFetchFailed === true;
   const bedsLeft = Math.max(0, effectiveCapacity - effectiveOccupied);
   const occupancy = effectiveCapacity > 0 ? (effectiveOccupied / effectiveCapacity) * 100 : 0;
 
-  const allRooms = [];
-  for (const [rtName, rooms] of Object.entries(roomTypeMap)) {
-    for (const rName of rooms) {
-      allRooms.push({ roomTypeName: rtName, roomName: rName, isBlocked: false, isPrivate: false });
-    }
-  }
-  for (const [rtName, rooms] of Object.entries(blockedTypeMap)) {
-    for (const rName of rooms) {
-      allRooms.push({ roomTypeName: rtName, roomName: rName, isBlocked: true, isPrivate: false });
-    }
+  const availableBeds = allBeds.filter(b => !b.occupied).length;
+  const occupiedBedsFromMatching = allBeds.filter(b => b.occupied).length;
+
+  // Legacy backward-compatible emptyRooms
+  const legacyEmptyRooms = fullyEmptyRooms.map(r => ({
+    roomName: r.roomName,
+    roomTypeName: r.roomTypeName,
+  }));
+  // Also include rooms with vacancies in legacy for partial visibility
+  for (const r of roomsWithVacancies) {
+    // Mark rooms with vacancies differently in legacy mode
+    legacyEmptyRooms.push({
+      roomName: `${r.roomName} (${r.emptyBedCount} free)`,
+      roomTypeName: r.roomTypeName,
+      _partialVacancy: true,
+    });
   }
 
-  const tonightReservations = (p.tonightReservations || []).filter(r => isActiveBooking(r));
-  const emptyRooms = allRooms.filter(r =>
-    !r.isBlocked &&
-    !tonightReservations.some(tr => (tr.rooms || []).some(trRoom =>
-      (trRoom.roomName || '').toUpperCase() === (r.roomName || '').toUpperCase()
-    ))
-  );
+  const availableRoomTypes = {};
+  for (const [, room] of roomMap) {
+    const type = room.roomTypeName || 'Other';
+    availableRoomTypes[type] = (availableRoomTypes[type] || 0) + 1;
+  }
 
   let roomSummary = null;
-  if (allRooms.length === 0 && p.propertyType === 'hotel' && p.dashboard) {
+  if (isHotelMode && allBeds.length > 0) {
+    const dash = p.dashboard;
+    const parts = [];
+    if (dash.occupiedRooms != null) parts.push(`${dash.occupiedRooms} occupied`);
+    if (dash.availableRooms != null) parts.push(`${dash.availableRooms} available`);
+    if (dash.totalRooms != null) parts.push(`${dash.totalRooms} total rooms`);
+    if (dash.occupiedBeds != null) parts.push(`${dash.occupiedBeds} occupied beds`);
+    if (dash.availableBeds != null) parts.push(`${dash.availableBeds} beds available`);
+    if (parts.length > 0) roomSummary = `Hotel occupancy summary | ${parts.join(' | ')}`;
+  } else if (allBeds.length === 0 && isHotelMode && p.dashboard) {
     const dash = p.dashboard;
     const summaryLines = [];
     if (dash.occupiedRooms != null) summaryLines.push(`${dash.occupiedRooms} occupied`);
@@ -428,9 +598,7 @@ function cbProcessProperty(p, dateStr) {
     if (dash.totalRooms != null) summaryLines.push(`${dash.totalRooms} total rooms`);
     if (dash.occupiedBeds != null) summaryLines.push(`${dash.occupiedBeds} occupied beds`);
     if (dash.availableBeds != null) summaryLines.push(`${dash.availableBeds} beds available`);
-    if (summaryLines.length > 0) {
-      roomSummary = `Hotel occupancy summary | ${summaryLines.join(' | ')}`;
-    }
+    if (summaryLines.length > 0) roomSummary = `Hotel occupancy summary | ${summaryLines.join(' | ')}`;
   }
 
   return {
@@ -440,21 +608,49 @@ function cbProcessProperty(p, dateStr) {
     propertyType: p.propertyType || 'hostel',
     occupancy,
     bedsLeft,
-    bedsVacant,
+    bedsVacant: p.roomsFetchFailed ? null : (p.totalUnassigned - blockedBeds - testRoomsCount - privateRoomsCount),
     apiSuspect,
     roomsSuspect,
     authFailed: p.authFailed || false,
     fetchError: p.fetchError || p.roomsErrorDetail || null,
-    emptyRooms,
-    tonightReservations,
-    occupiedBeds: effectiveOccupied,
-    blockedRoomsCount: totalBlockedUnique,
+
+    // Legacy backward-compatible — deprecated, use fullyEmptyRooms/roomsWithVacancies
+    emptyRooms: legacyEmptyRooms,
+
+    // New normalized structure
+    fullyEmptyRooms: fullyEmptyRooms.map(r => ({
+      roomId: r.roomId,
+      roomName: r.roomName,
+      roomTypeName: r.roomTypeName,
+      totalBeds: r.totalBeds,
+      emptyBedCount: r.emptyBedCount,
+      occupiedBedCount: r.occupiedBedCount,
+      emptyBeds: r.emptyBeds,
+      notes: null,
+    })),
+    roomsWithVacancies: roomsWithVacancies.map(r => ({
+      roomId: r.roomId,
+      roomName: r.roomName,
+      roomTypeName: r.roomTypeName,
+      totalBeds: r.totalBeds,
+      emptyBedCount: r.emptyBedCount,
+      occupiedBedCount: r.occupiedBedCount,
+      emptyBeds: r.emptyBeds,
+      notes: null,
+    })),
+    emptyBeds: flatEmptyBeds,
+    allBedsCount: allBeds.length,
+    occupiedBedsFromMatching,
+    availableBedsFromMatching: availableBeds,
+
+    warnings,
+    blockedBedsCount: blockedBeds,
     testRoomsCount,
     privateRoomsCount,
-    availableRoomTypes: Object.fromEntries(Object.entries(roomTypeMap).map(([k, v]) => [k, v.length])),
-    availableRoomDetails: roomTypeMap,
+    availableRoomTypes,
+    availableRoomDetails: availableRoomTypes,
     dashboardRaw: p.dashboardRaw || null,
-    roomSummary: roomSummary || null,
+    roomSummary,
   };
 }
 
@@ -473,11 +669,16 @@ export async function fetchOccupancyData(dateStr) {
       console.error(`[Cloudbeds] Error processing ${prop.name}:`, err.message);
       results.push({
         id: prop.id, name: prop.name, capacity: prop.capacity,
+        propertyType: prop.propertyType || 'hostel',
         occupancy: 0, bedsLeft: 0, bedsVacant: null,
         apiSuspect: true, roomsSuspect: true, authFailed: false,
-        fetchError: `Request timeout or error: ${err.message}`, emptyRooms: [], tonightReservations: [],
-        occupiedBeds: 0, blockedRoomsCount: 0, testRoomsCount: 0, privateRoomsCount: 0,
+        fetchError: `Request timeout or error: ${err.message}`,
+        emptyRooms: [], fullyEmptyRooms: [], roomsWithVacancies: [], emptyBeds: [],
+        allBedsCount: 0, occupiedBedsFromMatching: 0, availableBedsFromMatching: 0,
+        blockedBedsCount: 0, testRoomsCount: 0, privateRoomsCount: 0,
         availableRoomTypes: {}, availableRoomDetails: {},
+        warnings: [err.message],
+        dashboardRaw: null, roomSummary: null,
       });
     }
   }
@@ -496,20 +697,40 @@ export async function fetchEmptyRooms(dateStr, forceRefresh = false) {
     propertyName: p.name,
     capacity: p.capacity,
     propertyType: p.propertyType || 'hostel',
-    occupiedBeds: p.occupiedBeds,
+    occupiedBeds: p.bedsLeft != null ? (p.capacity - p.bedsLeft) : 0,
     bedsLeft: p.bedsLeft,
     occupancy: p.occupancy,
     apiSuspect: p.apiSuspect,
     roomsSuspect: p.roomsSuspect,
     authFailed: p.authFailed,
     fetchError: p.fetchError || null,
+
+    // Legacy backward-compatible
     emptyRooms: p.emptyRooms.map(r => ({
       roomName: r.roomName,
       roomTypeName: r.roomTypeName,
     })),
+
+    // New normalized structure
+    fullyEmptyRooms: p.fullyEmptyRooms,
+    roomsWithVacancies: p.roomsWithVacancies,
+    emptyBeds: p.emptyBeds,
+    allBedsCount: p.allBedsCount,
+    availableBedsFromMatching: p.availableBedsFromMatching,
+
+    // Property-level bed summary
+    bedSummary: {
+      totalBeds: p.allBedsCount,
+      emptyBeds: p.emptyBeds.length,
+      occupiedBeds: p.occupiedBedsFromMatching || 0,
+      fullyEmptyRoomsCount: p.fullyEmptyRooms.length,
+      roomsWithVacanciesCount: p.roomsWithVacancies.length,
+    },
+
     availableRoomTypes: p.availableRoomTypes,
     dashboardRaw: p.dashboardRaw || null,
     roomSummary: p.roomSummary || null,
+    warnings: p.warnings || [],
   }));
 
   roomCache.data = result;
@@ -517,4 +738,4 @@ export async function fetchEmptyRooms(dateStr, forceRefresh = false) {
   return result;
 }
 
-export { CB_PROPERTIES, CB_ENV_KEY_MAP, getApiKey };
+export { CB_PROPERTIES, CB_ENV_KEY_MAP, getApiKey, PROPERTY_SHORT_LABELS, parseBedName };

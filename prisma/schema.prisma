@@ -244,12 +244,112 @@ model CloudbedsSyncRun {
   completedAt     DateTime?
 }
 
-// Chat Conversation model
+// ── Chat Models (Agent 3) ────────────────────────────────────────────
+
 model ChatConversation {
   id        String    @id @default(cuid())
   userId    String?
   userEmail String?
-  messages  String
+  title     String?
+  messages  String    @default("[]") // legacy opaque field, kept for migration
+  archived  Boolean   @default(false)
   createdAt DateTime  @default(now())
   updatedAt DateTime  @updatedAt
+
+  chatMessages       ChatMessage[]
+  chatAttachments    ChatAttachment[]
+  agentRuns          AgentRun[]
+  agentConfirmations AgentConfirmation[]
+}
+
+model ChatMessage {
+  id             String   @id @default(cuid())
+  conversationId String
+  role           String   // user, assistant, tool_request, tool_result, system
+  content        String   // markdown content
+  rawJson        String?  // raw tool-call or result JSON
+  attachmentId   String?
+  toolCallId     String?
+  correlationId  String?
+  errorMessage   String?
+  tokenCount     Int?
+  createdAt      DateTime @default(now())
+
+  conversation ChatConversation  @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  attachment   ChatAttachment?   @relation(fields: [attachmentId], references: [id])
+}
+
+model ChatAttachment {
+  id             String   @id @default(cuid())
+  conversationId String
+  fileName       String   // sanitized original name
+  originalName   String   // original filename (display only)
+  mimeType       String
+  fileSize       Int      // bytes
+  storageType    String   @default("temp") // temp, s3, postgres
+  storageRef     String?  // path or URL
+  extractedText  String?  // parsed content for LLM context
+  extractedMeta  String?  // row counts, sheet names, etc. (JSON)
+  previewData    String?  // compact preview for UI (JSON)
+  status         String   @default("pending") // pending, processed, failed, expired
+  errorMessage   String?
+  expiresAt      DateTime?
+  createdAt      DateTime @default(now())
+
+  conversation ChatConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  messages     ChatMessage[]
+}
+
+model AgentRun {
+  id             String   @id @default(cuid())
+  conversationId String
+  userId         String?
+  userEmail      String?
+  status         String   @default("running") // running, completed, cancelled, error
+  modelProvider  String?  // deepseek, openai, gemini
+  modelId        String?  // deepseek-chat, gpt-4o, etc.
+  inputTokens    Int?
+  outputTokens   Int?
+  errorMessage   String?
+  durationMs     Int?
+  correlationId  String?
+  startedAt      DateTime @default(now())
+  completedAt    DateTime?
+
+  conversation ChatConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  toolCalls    AgentToolCall[]
+}
+
+model AgentToolCall {
+  id          String   @id @default(cuid())
+  runId       String
+  toolName    String
+  toolParams  String?  // JSON
+  toolResult  String?  // JSON
+  status      String   @default("pending") // pending, approved, rejected, executed, failed
+  errorMessage String?
+  audited     Boolean  @default(false)
+  auditLogId  String?
+  calledAt    DateTime @default(now())
+  completedAt DateTime?
+
+  run AgentRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+}
+
+model AgentConfirmation {
+  id             String    @id @default(cuid())
+  conversationId String
+  userId         String?
+  userEmail      String?
+  token          String    @unique // short-lived confirmation token
+  action         String    // tool action name
+  params         String    // validated params (JSON)
+  summary        String?   // human-readable summary
+  status         String    @default("pending") // pending, approved, rejected, executed, expired
+  executedBy     String?
+  executedAt     DateTime?
+  expiresAt      DateTime
+  createdAt      DateTime  @default(now())
+
+  conversation ChatConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
 }

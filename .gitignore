@@ -53,9 +53,8 @@ dev.db-wal
 # sibling project (not part of this repo)
 /azzurro-stats/
 
-# tests (WIP)
-/tests/
-vitest.config.mts
+# tests
+/coverage
 data/
 .vercel
 .env*

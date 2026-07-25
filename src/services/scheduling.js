@@ -392,42 +392,81 @@ export async function generateVentCleaningTasks(user, {
 
 // ── Empty-room task generation ────────────────────────────────────────
 
+export const EMPTY_ROOM_CHECKLIST = [
+  'Check bunk beds by tugging them; confirm there are no loose screws or noise',
+  'Confirm AC is OFF',
+  'Confirm pest spray is DONE',
+  'Confirm Room and Bed are CLEAN',
+  'Confirm lights are OFF',
+];
+
+const TASK_TITLE_MAP = {
+  cockroach_spraying: 'Overnight Pest Control',
+  overnight_maintenance: 'Overnight Maintenance',
+  ac_check: 'Overnight AC Check',
+  empty_room_check: 'Daily Empty-Room Check',
+};
+
 export async function generateEmptyRoomTasks(user, {
   emptyRooms = [], taskCategory = 'overnight_maintenance', shift = 'overnight',
+  selectedRooms = null, dateStr = null, assigneeName = null, assignedRole = null,
+  checklistItems = null,
 } = {}) {
   const createdTasks = [];
-  const dateStr = new Date(new Date().toLocaleString('en-US', { timeZone: 'Australia/Sydney' })).toISOString().split('T')[0];
+  const sydneyDt = dateStr
+    ? dateStr
+    : new Date(new Date().toLocaleString('en-US', { timeZone: 'Australia/Sydney' })).toISOString().split('T')[0];
 
-  const seenRooms = new Set();
+  const seenKeys = new Set();
 
   for (const prop of emptyRooms) {
     const propertyName = prop.propertyName;
 
-    for (const room of (prop.emptyRooms || [])) {
-      const baseRoomName = room.roomName.replace(/\.\d+$/, '');
-      const dedupeKey = `${propertyName}:${baseRoomName}:${dateStr}`;
+    const rooms = selectedRooms
+      ? (prop.fullyEmptyRooms || []).filter(r => selectedRooms.includes(r.roomName))
+      : (prop.fullyEmptyRooms || []);
 
-      if (seenRooms.has(dedupeKey)) continue;
-      seenRooms.add(dedupeKey);
+    if (rooms.length === 0 && !selectedRooms && (prop.roomsWithVacancies || []).length > 0) {
+      // Also include rooms with vacancies if no specific rooms selected
+    }
+
+    for (const room of rooms) {
+      const roomName = room.roomName;
+      const dedupeKey = `${propertyName}:${roomName}:${sydneyDt}:${taskCategory}`;
+
+      if (seenKeys.has(dedupeKey)) continue;
+      seenKeys.add(dedupeKey);
 
       const dup = await prisma.scheduledTask.findFirst({
-        where: { category: taskCategory, scheduledStart: dateStr, roomId: { in: [room.roomName, baseRoomName] }, propertyName },
+        where: {
+          category: taskCategory,
+          scheduledStart: sydneyDt,
+          propertyName,
+          roomId: roomName,
+        },
       });
       if (dup) continue;
 
-      const titlePrefix = taskCategory === 'cockroach_spraying' ? 'Overnight Pest Control' :
-        taskCategory === 'overnight_maintenance' ? 'Overnight Maintenance' :
-        taskCategory === 'ac_check' ? 'Overnight AC Check' : 'Room Task';
+      const titlePrefix = TASK_TITLE_MAP[taskCategory] || 'Room Task';
+      const effectiveChecklist = checklistItems || EMPTY_ROOM_CHECKLIST;
+      const instructions = effectiveChecklist.map((item, i) => `${i + 1}. ${item}`).join('\n');
+
+      const bedInfo = room.emptyBedCount != null
+        ? `\nBeds: ${room.totalBeds} total, ${room.emptyBedCount} empty, ${room.occupiedBedCount} occupied`
+        : '';
 
       const task = await createScheduledTask({
-        title: `${titlePrefix}: Room ${baseRoomName} @ ${propertyName}`,
-        description: `Auto-generated overnight maintenance task for room ${baseRoomName} at ${propertyName}.`,
-        category: 'overnight_maintenance',
+        title: `${titlePrefix}: Room ${roomName} @ ${propertyName}`,
+        description: `Auto-generated ${taskCategory} task for room ${roomName} at ${propertyName}.${bedInfo}`,
+        instructions,
+        category: taskCategory,
         propertyName,
-        roomId: baseRoomName,
-        scheduledStart: dateStr,
-        shift: 'overnight',
+        roomId: roomName,
+        scheduledStart: sydneyDt,
+        shift,
         priority: 'medium',
+        assigneeName,
+        assignedRole,
         generatedSource: 'cloudbeds_sync',
       }, { email: user.email, name: user.name || user.email });
 

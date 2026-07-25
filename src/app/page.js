@@ -24,6 +24,20 @@ import GuideBook from "../components/GuideBook";
 import { useSession, signOut } from "next-auth/react";
 import { useRouter } from "next/navigation";
 
+const VIEW_CONFIG = {
+  board:              { eyebrow: "Task Schedule",          title: "Daily Operations" },
+  "empty-rooms-live": { eyebrow: "Cloudbeds Integration",  title: "Empty Rooms — Live" },
+  schedule:           { eyebrow: "Cleaning & Maintenance", title: "Scheduled Activities" },
+  facilities:         { eyebrow: "Property Infrastructure",title: "Facility Inventory" },
+  "property-inventory": { eyebrow: "Property Infrastructure", title: "Property Overview" },
+  "room-inventory":     { eyebrow: "Property Infrastructure", title: "Room Inventory" },
+  "bathroom-inventory": { eyebrow: "Property Infrastructure", title: "Bathroom Inventory" },
+  "review-queue":       { eyebrow: "Property Infrastructure", title: "Review Queue" },
+  handoffs:           { eyebrow: "Shift Management",      title: "Shift Handoffs" },
+  history:            { eyebrow: "Audit & Compliance",    title: "Activity History" },
+  guide:              { eyebrow: "Documentation",          title: "Usage Guide" },
+};
+
 const INITIAL_TASKS = [
   {
     id: "t1",
@@ -940,42 +954,10 @@ export default function Home() {
         <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 flex-shrink-0">
           <div>
             <span className="text-[11px] font-bold text-slate-400 uppercase tracking-widest">
-              {activeView === "board"
-                ? "Task Schedule"
-                : activeView === "empty-rooms-live"
-                  ? "Cloudbeds Integration"
-                  : activeView === "schedule"
-                    ? "Cleaning & Maintenance"
-                    : activeView === "facilities"
-                      ? "Property Infrastructure"
-                      : activeView === "handoffs"
-                        ? "Shift Management"
-                        : activeView === "history"
-                          ? "Audit & Compliance"
-                          : "Scheduled Activities"}
+              {(VIEW_CONFIG[activeView] || VIEW_CONFIG.schedule).eyebrow}
             </span>
             <h2 className="text-3xl font-black font-serif-display leading-tight tracking-tight mt-1">
-              {activeView === "board"
-                ? "Daily Operations"
-                : activeView === "empty-rooms-live"
-                  ? "Empty Rooms — Live"
-                  : activeView === "schedule"
-                    ? "Scheduled Activities"
-                    : activeView === "facilities"
-                      ? "Facility Inventory"
-                      : activeView === "property-inventory"
-                        ? "Property Overview"
-                        : activeView === "room-inventory"
-                          ? "Room Inventory"
-                          : activeView === "bathroom-inventory"
-                            ? "Bathroom Inventory"
-                            : activeView === "review-queue"
-                              ? "Review Queue"
-                              : activeView === "handoffs"
-                                ? "Shift Handoffs"
-                                : activeView === "history"
-                                  ? "Activity History"
-                                  : "Scheduled Activities"}
+              {(VIEW_CONFIG[activeView] || VIEW_CONFIG.schedule).title}
             </h2>
           </div>
 
@@ -1106,6 +1088,7 @@ export default function Home() {
 
       {/* Chatbot Toggle Button */}
       <button
+        type="button"
         onClick={() => setChatbotOpen(!chatbotOpen)}
         className={`fixed bottom-28 max-sm:bottom-24 right-4 lg:right-6 z-40 w-12 h-12 lg:w-14 lg:h-14 rounded-2xl shadow-lg flex items-center justify-center transition-all duration-300 hover:scale-105 active:scale-95 ${darkMode ? 'bg-indigo-600 text-white hover:bg-indigo-500 hover:shadow-indigo-500/25' : 'bg-indigo-50 text-indigo-600 hover:bg-indigo-100 hover:shadow-indigo-300/25'}`}
         title="Operations Assistant"

@@ -25,11 +25,17 @@ export const authOptions = {
   pages: { signIn: '/login' },
   callbacks: {
     async jwt({ token, user }) {
-      if (user) token.sub = user.id;
+      if (user) {
+        token.sub = user.id;
+        token.role = user.role;
+      }
       return token;
     },
     async session({ session, token }) {
-      if (token) session.user.id = token.sub;
+      if (token) {
+        session.user.id = token.sub;
+        session.user.role = token.role;
+      }
       return session;
     }
   },

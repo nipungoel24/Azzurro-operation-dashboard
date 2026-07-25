@@ -50,11 +50,11 @@ export default function FloatingControlPill({
         minWidth: '160px',
       }}
     >
-      <button onClick={() => setActiveView(activeView === 'schedule' ? 'board' : 'schedule')} className={btn} title="Toggle view">
+      <button type="button" onClick={() => setActiveView(activeView === 'schedule' ? 'board' : 'schedule')} className={btn} title="Toggle view">
         {activeView === 'schedule' ? <Icons.Board /> : <NavIcon name="calendar_month" />}
       </button>
 
-      <button onClick={toggleDarkMode} className={themeBtn} title="Toggle theme">
+      <button type="button" onClick={toggleDarkMode} className={themeBtn} title="Toggle theme">
         {darkMode ? <Icons.Sun /> : <Icons.Moon />}
       </button>
 
@@ -63,6 +63,7 @@ export default function FloatingControlPill({
       <div className="flex items-center gap-2">
         {actions.map(a => (
           <button
+            type="button"
             key={a.key}
             onClick={a.onClick}
             disabled={a.disabled}
