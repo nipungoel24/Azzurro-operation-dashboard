@@ -386,21 +386,7 @@ export default function ScheduleView({ darkMode, scheduleExportRef, assignTrigge
 
   const categoryGroups = useMemo(() => {
     const groups = {};
-    const categories = [
-      { key: 'bathroom_deep_clean', label: 'Bathroom Deep Clean', icon: 'shower' },
-      { key: 'vent_cleaning', label: 'Vent Cleaning', icon: 'air' },
-      { key: 'general_cleaning', label: 'General Cleaning', icon: 'cleaning_services' },
-      { key: 'night_shift', label: 'Night Shift', icon: 'dark_mode' },
-      { key: 'cockroach_spraying', label: 'Pest Control', icon: 'bug_report' },
-      { key: 'ac_check', label: 'AC Check', icon: 'ac_unit' },
-      { key: 'hardware_check', label: 'Hardware Check', icon: 'build' },
-      { key: 'supplies', label: 'Supplies', icon: 'inventory_2' },
-      { key: 'laundry_pod', label: 'Laundry Pod', icon: 'local_laundry_service' },
-      { key: 'go_key_charge', label: 'Go-Key Charge', icon: 'key' },
-      { key: 'bed_frame_check', label: 'Bed Frame Check', icon: 'bed' },
-      { key: 'curtain_rod_check', label: 'Curtain Rod Check', icon: 'blinds' },
-      { key: 'other', label: 'Other Tasks', icon: 'more_horiz' },
-    ];
+    const categories = dynamicCategories.length > 0 ? dynamicCategories : DEFAULT_CATEGORIES;
     categories.forEach((c) => { groups[c.key] = { ...c, tasks: [] }; });
     groups['__uncategorized__'] = { key: '__uncategorized__', label: 'Uncategorized', icon: 'label', tasks: [] };
 
@@ -410,7 +396,7 @@ export default function ScheduleView({ darkMode, scheduleExportRef, assignTrigge
     });
 
     return Object.values(groups).filter((g) => g.tasks.length > 0);
-  }, [tasks]);
+  }, [tasks, dynamicCategories]);
 
   const toggleCategory = (key) => {
     setCollapsedCategories((prev) => ({ ...prev, [key]: !prev[key] }));

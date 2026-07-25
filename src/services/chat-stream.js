@@ -2,7 +2,7 @@ import { createAuditLog, SOURCES } from './audit';
 
 const DEEPSEEK_API_KEY = process.env.DEEPSEEK_API_KEY || '';
 const DEEPSEEK_BASE_URL = 'https://api.deepseek.com/v1';
-const DEEPSEEK_MODEL = process.env.DEEPSEEK_MODEL || 'deepseek-chat';
+const DEEPSEEK_MODEL = process.env.DEEPSEEK_MODEL?.trim() || 'deepseek-v4-flash';
 
 // ── Provider detection ────────────────────────────────────────────────
 
@@ -12,6 +12,7 @@ export function getCapabilities() {
     visionProvider: process.env.AI_VISION_PROVIDER || '',
     hasVision: !!process.env.AI_VISION_PROVIDER && (!!process.env.OPENAI_API_KEY || !!process.env.GEMINI_API_KEY),
     hasDeepSeek: !!DEEPSEEK_API_KEY,
+    modelName: DEEPSEEK_MODEL,
   };
 }
 
