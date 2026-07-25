@@ -222,7 +222,9 @@ export async function GET(request) {
         : [
             testEndpoint(prop.id, apiKey, 'getDashboard', { propertyID: prop.id, date: today }, 'getDashboard'),
             testEndpoint(prop.id, apiKey, 'getRoomsUnassigned', { propertyID: prop.id, pageNumber: 1, pageSize: 100 }, 'getRoomsUnassigned'),
+            testGetRooms(prop.id, apiKey),
             testEndpoint(prop.id, apiKey, 'getReservations', { propertyID: prop.id, pageSize: 5, pageNumber: 1 }, 'getReservations'),
+            testReservationsTonight(prop.id, apiKey, today),
           ];
 
       const tests = await Promise.all(endpoints);

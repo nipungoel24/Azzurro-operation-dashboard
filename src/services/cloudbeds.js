@@ -119,13 +119,18 @@ async function cbFetchTonightReservations(propId, apiKey, todayStr) {
   const tomorrow = new Date(todayStr + 'T00:00:00');
   tomorrow.setDate(tomorrow.getDate() + 1);
   const tomorrowStr = tomorrow.toLocaleDateString('en-CA');
+
+  const farFuture = new Date(todayStr + 'T00:00:00');
+  farFuture.setDate(farFuture.getDate() + 365);
+  const farFutureStr = farFuture.toLocaleDateString('en-CA');
+
   const BACKOFF_MS = [0, 2000, 5000];
   const PAGE_SIZES = [100, 100, 50];
   const MAX_ATTEMPTS = BACKOFF_MS.length;
 
-  let all = [], page = 1, fetchFailed = false;
+  let all = [], page = 1, fetchFailed = false, fetchErrorDetail = null;
   while (true) {
-    let data, lastErr;
+    let data, lastErr, lastStatus = 0;
     for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
       if (BACKOFF_MS[attempt] > 0) await new Promise(r => setTimeout(r, BACKOFF_MS[attempt]));
       try {
@@ -133,6 +138,7 @@ async function cbFetchTonightReservations(propId, apiKey, todayStr) {
         url.searchParams.set('propertyID', propId);
         url.searchParams.set('checkInTo', todayStr);
         url.searchParams.set('checkOutFrom', tomorrowStr);
+        url.searchParams.set('checkOutTo', farFutureStr);
         url.searchParams.set('pageSize', String(PAGE_SIZES[attempt]));
         url.searchParams.set('pageNumber', String(page));
 
@@ -140,17 +146,32 @@ async function cbFetchTonightReservations(propId, apiKey, todayStr) {
           headers: { Authorization: `Bearer ${apiKey}` },
           signal: AbortSignal.timeout(45000),
         });
+        lastStatus = resp.status;
         const d = await resp.json();
-        if (resp.ok && d.success) { data = d; break; }
-        lastErr = new Error(`bad response status=${resp.status}`);
+        if (resp.ok && (d.success === true || d.success === undefined || Array.isArray(d.data))) {
+          data = d;
+          break;
+        }
+        if (resp.status === 401 || resp.status === 403) {
+          fetchErrorDetail = `Auth failed (${resp.status})`;
+          data = null;
+          break;
+        }
+        lastErr = new Error(`bad response status=${resp.status} success=${d.success}`);
         data = null;
       } catch (err) {
         lastErr = err;
+        lastStatus = 0;
         data = null;
       }
     }
     if (!data) {
       fetchFailed = true;
+      if (!fetchErrorDetail) {
+        fetchErrorDetail = lastStatus === 401 || lastStatus === 403
+          ? `Auth failed (${lastStatus})`
+          : lastErr ? `Request failed: ${lastErr.message}` : 'Empty response';
+      }
       break;
     }
     const items = data.data || [];
@@ -159,7 +180,7 @@ async function cbFetchTonightReservations(propId, apiKey, todayStr) {
     if (all.length >= (data.total || 0)) break;
     page++;
   }
-  return { reservations: all, fetchFailed };
+  return { reservations: all, fetchFailed, fetchErrorDetail };
 }
 
 async function cbFetchAllUnassigned(propId, apiKey) {
@@ -234,6 +255,35 @@ async function cbFetchAllRooms(propId, apiKey) {
   return { allRooms, fetchFailed };
 }
 
+async function cbFetchRoomTypeCapacityMap(propId, apiKey) {
+  const { allRooms, fetchFailed } = await cbFetchAllRooms(propId, apiKey);
+  const capacityMap = new Map();
+  const roomIdToType = new Map();
+
+  if (fetchFailed || allRooms.length === 0) {
+    return { capacityMap, roomIdToType, fetchFailed };
+  }
+
+  for (const room of allRooms) {
+    const rtId = room.roomTypeID;
+    if (rtId && !capacityMap.has(rtId)) {
+      const capacity = room.totalBeds != null ? Number(room.totalBeds) : null;
+      if (capacity != null && capacity > 0) {
+        capacityMap.set(rtId, { capacity, roomTypeName: room.roomTypeName || 'Unknown' });
+      }
+    }
+    if (room.roomID) {
+      roomIdToType.set(String(room.roomID), {
+        roomTypeID: room.roomTypeID,
+        roomTypeName: room.roomTypeName || 'Unknown',
+        capacity: room.totalBeds != null ? Number(room.totalBeds) : null,
+      });
+    }
+  }
+
+  return { capacityMap, roomIdToType, fetchFailed };
+}
+
 async function cbFetchReservationsSimple(propId, apiKey, checkInFrom, checkInTo) {
   let all = [], page = 1;
   while (true) {
@@ -278,6 +328,8 @@ async function cbFetchProperty(prop, dateStr) {
       tonightReservations: [],
       tonightFetchFailed: true,
       authFailed: true,
+      roomTypeCapacityMap: new Map(),
+      roomIdToType: new Map(),
     };
   }
 
@@ -290,12 +342,13 @@ async function cbFetchProperty(prop, dateStr) {
   const ext30Str = ext30.toLocaleDateString('en-CA');
 
   try {
-    const [dashData, roomsData, resResp, simpleRes, tonightRes] = await Promise.all([
+    const [dashData, roomsData, resResp, simpleRes, tonightRes, roomTypeData] = await Promise.all([
       cbFetch('getDashboard', { propertyID: prop.id, date: todayStr }, apiKey, `Dashboard ${prop.id}`),
       cbFetchAllUnassigned(prop.id, apiKey),
       cbFetchDetailedReservations(prop.id, apiKey, `${todayStr} 00:00:00`, `${todayStr} 23:59:59`),
       cbFetchReservationsSimple(prop.id, apiKey, ext30Str, futureDateStr),
       cbFetchTonightReservations(prop.id, apiKey, todayStr),
+      cbFetchRoomTypeCapacityMap(prop.id, apiKey),
     ]);
 
     let allRoomsData = roomsData;
@@ -326,7 +379,11 @@ async function cbFetchProperty(prop, dateStr) {
       simpleReservations: simpleRes,
       tonightReservations: tonightRes.reservations,
       tonightFetchFailed: tonightRes.fetchFailed,
+      tonightFetchErrorDetail: tonightRes.fetchErrorDetail || null,
       authFailed: authFailed,
+      roomTypeCapacityMap: roomTypeData.capacityMap,
+      roomIdToType: roomTypeData.roomIdToType,
+      roomTypeFetchFailed: roomTypeData.fetchFailed,
     };
   } catch (err) {
     console.error(`[Cloudbeds] Fetch failed for ${prop.name}:`, err.message);
@@ -344,6 +401,8 @@ async function cbFetchProperty(prop, dateStr) {
       tonightFetchFailed: true,
       authFailed: false,
       fetchError: err.message,
+      roomTypeCapacityMap: new Map(),
+      roomIdToType: new Map(),
     };
   }
 }
@@ -403,9 +462,24 @@ function isBedOccupied(bedItem, occupiedNames, occupiedIds) {
   return false;
 }
 
+function getRoomTypeCapacity(roomTypeID, roomTypeCapacityMap) {
+  if (roomTypeID && roomTypeCapacityMap.has(roomTypeID)) {
+    return roomTypeCapacityMap.get(roomTypeID).capacity;
+  }
+  return null;
+}
+
+function getRoomTypeName(roomTypeID, roomTypeCapacityMap) {
+  if (roomTypeID && roomTypeCapacityMap.has(roomTypeID)) {
+    return roomTypeCapacityMap.get(roomTypeID).roomTypeName;
+  }
+  return null;
+}
+
 function cbProcessProperty(p, dateStr) {
   const isHotelMode = p.propertyType === 'hotel';
   const warnings = [];
+  const roomTypeCapacityMap = p.roomTypeCapacityMap || new Map();
 
   const allBeds = [];
   let testRoomsCount = 0, privateRoomsCount = 0, blockedBeds = 0;
@@ -470,7 +544,9 @@ function cbProcessProperty(p, dateStr) {
       roomMap.set(key, {
         roomName: bed.baseName,
         roomTypeName: bed.roomTypeName,
+        roomTypeID: bed.roomTypeID,
         totalBeds: 0,
+        roomCapacity: null,
         emptyBedCount: 0,
         occupiedBedCount: 0,
         emptyBeds: [],
@@ -499,16 +575,33 @@ function cbProcessProperty(p, dateStr) {
     }
   }
 
+  for (const [, room] of roomMap) {
+    const rtCapacity = getRoomTypeCapacity(room.roomTypeID, roomTypeCapacityMap);
+    if (rtCapacity != null && rtCapacity > 0) {
+      room.roomCapacity = rtCapacity;
+    } else if (room.isHotelRoom) {
+      room.roomCapacity = 1;
+    }
+  }
+
   const fullyEmptyRooms = [];
   const roomsWithVacancies = [];
 
   for (const [, room] of roomMap) {
     room.roomId = room.allBeds[0]?.bedId || null;
 
-    if (room.emptyBedCount === room.totalBeds) {
-      fullyEmptyRooms.push(room);
-    } else if (room.emptyBedCount > 0) {
-      roomsWithVacancies.push(room);
+    if (room.roomCapacity != null && room.roomCapacity > 0) {
+      if (room.emptyBedCount >= room.roomCapacity) {
+        fullyEmptyRooms.push(room);
+      } else if (room.emptyBedCount > 0) {
+        roomsWithVacancies.push(room);
+      }
+    } else {
+      if (room.emptyBedCount === room.totalBeds) {
+        fullyEmptyRooms.push(room);
+      } else if (room.emptyBedCount > 0) {
+        roomsWithVacancies.push(room);
+      }
     }
   }
 
@@ -536,39 +629,61 @@ function cbProcessProperty(p, dateStr) {
     warnings.push('Room-fetch failed; empty-room data may be incomplete');
   }
   if (p.tonightFetchFailed) {
-    warnings.push('Tonight reservations fetch failed; occupancy data may be incomplete');
+    const detail = p.tonightFetchErrorDetail || 'Tonight reservations fetch failed; occupancy data may be incomplete';
+    warnings.push(detail);
   }
   if (allBeds.length === 0 && !isHotelMode && p.totalUnassigned > 0) {
     warnings.push(`API reported ${p.totalUnassigned} unassigned beds but no bed-level data was returned`);
   }
 
   const tonightActive = (p.tonightReservations || []).filter(r => isActiveBooking(r));
-  const occupied = tonightActive.reduce((sum, r) => sum + ((r.rooms || []).length || 1), 0);
+  const occupiedFromTonight = tonightActive.reduce((sum, r) => sum + ((r.rooms || []).length || 1), 0);
 
   const dashOccupied = p.dashboard?.occupiedBeds != null ? Number(p.dashboard.occupiedBeds) : null;
   const dashTotal = p.dashboard?.capacity != null ? Number(p.dashboard.capacity) : null;
-  const effectiveOccupied = occupied > 0 ? occupied : (dashOccupied || 0);
+  const effectiveOccupied = occupiedFromTonight > 0 ? occupiedFromTonight : (dashOccupied || 0);
   const effectiveCapacity = p.capacity > 0 ? p.capacity : (dashTotal || p.capacity);
 
   const apiSuspect = p.tonightFetchFailed === true ||
     (effectiveOccupied === 0 && (p.totalUnassigned ?? 0) > 0 && effectiveCapacity > 0);
   const roomsSuspect = p.roomsFetchFailed === true;
-  const bedsLeft = Math.max(0, effectiveCapacity - effectiveOccupied);
-  const occupancy = effectiveCapacity > 0 ? (effectiveOccupied / effectiveCapacity) * 100 : 0;
+
+  const hasRoomInventory = allBeds.length > 0;
+  const hasRoomTypeData = roomTypeCapacityMap.size > 0;
+  const reservationMappingFailures = allBeds.length > 0 &&
+    tonightActive.length > 0 &&
+    occupiedFromTonight > 0 &&
+    allBeds.every(b => !b.occupied);
+
+  const dataSuspect = p.authFailed === true ||
+    p.tonightFetchFailed === true ||
+    p.roomsFetchFailed === true ||
+    (!hasRoomInventory && effectiveCapacity > 0) ||
+    reservationMappingFailures ||
+    (roomTypeCapacityMap.size === 0 && allBeds.length > 0 && !isHotelMode);
+
+  const bedsLeft = p.tonightFetchFailed ? null : Math.max(0, effectiveCapacity - effectiveOccupied);
+  const occupancy = (!p.tonightFetchFailed && effectiveCapacity > 0)
+    ? (effectiveOccupied / effectiveCapacity) * 100
+    : null;
 
   const availableBeds = allBeds.filter(b => !b.occupied).length;
   const occupiedBedsFromMatching = allBeds.filter(b => b.occupied).length;
 
-  // Legacy backward-compatible emptyRooms
+  const summary = {
+    capacity: effectiveCapacity,
+    dashboardOccupied: dashOccupied,
+    dashboardAvailable: dashTotal != null && dashOccupied != null ? (dashTotal - dashOccupied) : null,
+  };
+
   const legacyEmptyRooms = fullyEmptyRooms.map(r => ({
     roomName: r.roomName,
     roomTypeName: r.roomTypeName,
   }));
-  // Also include rooms with vacancies in legacy for partial visibility
   for (const r of roomsWithVacancies) {
-    // Mark rooms with vacancies differently in legacy mode
+    const capacityStr = r.roomCapacity != null ? ` (${r.emptyBedCount} of ${r.roomCapacity} free)` : ` (${r.emptyBedCount} free)`;
     legacyEmptyRooms.push({
-      roomName: `${r.roomName} (${r.emptyBedCount} free)`,
+      roomName: `${r.roomName}${capacityStr}`,
       roomTypeName: r.roomTypeName,
       _partialVacancy: true,
     });
@@ -601,6 +716,19 @@ function cbProcessProperty(p, dateStr) {
     if (summaryLines.length > 0) roomSummary = `Hotel occupancy summary | ${summaryLines.join(' | ')}`;
   }
 
+  const normalizeRoom = (r) => ({
+    roomId: r.roomId,
+    roomName: r.roomName,
+    roomTypeName: r.roomTypeName,
+    roomTypeID: r.roomTypeID,
+    roomCapacity: r.roomCapacity,
+    totalBeds: r.roomCapacity != null ? r.roomCapacity : r.totalBeds,
+    emptyBedCount: r.emptyBedCount,
+    occupiedBedCount: r.occupiedBedCount,
+    emptyBeds: r.emptyBeds,
+    notes: r.roomCapacity != null && r.emptyBedCount > r.roomCapacity ? 'Bed availability details incomplete' : null,
+  });
+
   return {
     id: p.id,
     name: p.name,
@@ -611,33 +739,16 @@ function cbProcessProperty(p, dateStr) {
     bedsVacant: p.roomsFetchFailed ? null : (p.totalUnassigned - blockedBeds - testRoomsCount - privateRoomsCount),
     apiSuspect,
     roomsSuspect,
+    dataSuspect,
     authFailed: p.authFailed || false,
     fetchError: p.fetchError || p.roomsErrorDetail || null,
 
-    // Legacy backward-compatible — deprecated, use fullyEmptyRooms/roomsWithVacancies
+    summary,
+
     emptyRooms: legacyEmptyRooms,
 
-    // New normalized structure
-    fullyEmptyRooms: fullyEmptyRooms.map(r => ({
-      roomId: r.roomId,
-      roomName: r.roomName,
-      roomTypeName: r.roomTypeName,
-      totalBeds: r.totalBeds,
-      emptyBedCount: r.emptyBedCount,
-      occupiedBedCount: r.occupiedBedCount,
-      emptyBeds: r.emptyBeds,
-      notes: null,
-    })),
-    roomsWithVacancies: roomsWithVacancies.map(r => ({
-      roomId: r.roomId,
-      roomName: r.roomName,
-      roomTypeName: r.roomTypeName,
-      totalBeds: r.totalBeds,
-      emptyBedCount: r.emptyBedCount,
-      occupiedBedCount: r.occupiedBedCount,
-      emptyBeds: r.emptyBeds,
-      notes: null,
-    })),
+    fullyEmptyRooms: fullyEmptyRooms.map(normalizeRoom),
+    roomsWithVacancies: roomsWithVacancies.map(normalizeRoom),
     emptyBeds: flatEmptyBeds,
     allBedsCount: allBeds.length,
     occupiedBedsFromMatching,
@@ -651,6 +762,7 @@ function cbProcessProperty(p, dateStr) {
     availableRoomDetails: availableRoomTypes,
     dashboardRaw: p.dashboardRaw || null,
     roomSummary,
+    roomTypeCapacityMapSize: roomTypeCapacityMap.size,
   };
 }
 
@@ -670,15 +782,16 @@ export async function fetchOccupancyData(dateStr) {
       results.push({
         id: prop.id, name: prop.name, capacity: prop.capacity,
         propertyType: prop.propertyType || 'hostel',
-        occupancy: 0, bedsLeft: 0, bedsVacant: null,
-        apiSuspect: true, roomsSuspect: true, authFailed: false,
+        occupancy: null, bedsLeft: null, bedsVacant: null,
+        apiSuspect: true, roomsSuspect: true, dataSuspect: true, authFailed: false,
         fetchError: `Request timeout or error: ${err.message}`,
         emptyRooms: [], fullyEmptyRooms: [], roomsWithVacancies: [], emptyBeds: [],
         allBedsCount: 0, occupiedBedsFromMatching: 0, availableBedsFromMatching: 0,
         blockedBedsCount: 0, testRoomsCount: 0, privateRoomsCount: 0,
         availableRoomTypes: {}, availableRoomDetails: {},
         warnings: [err.message],
-        dashboardRaw: null, roomSummary: null,
+        dashboardRaw: null, roomSummary: null, summary: null,
+        roomTypeCapacityMapSize: 0,
       });
     }
   }
@@ -702,29 +815,36 @@ export async function fetchEmptyRooms(dateStr, forceRefresh = false) {
     occupancy: p.occupancy,
     apiSuspect: p.apiSuspect,
     roomsSuspect: p.roomsSuspect,
+    dataSuspect: p.dataSuspect,
     authFailed: p.authFailed,
     fetchError: p.fetchError || null,
 
-    // Legacy backward-compatible
     emptyRooms: p.emptyRooms.map(r => ({
       roomName: r.roomName,
       roomTypeName: r.roomTypeName,
+      _partialVacancy: r._partialVacancy || false,
     })),
 
-    // New normalized structure
     fullyEmptyRooms: p.fullyEmptyRooms,
     roomsWithVacancies: p.roomsWithVacancies,
     emptyBeds: p.emptyBeds,
     allBedsCount: p.allBedsCount,
     availableBedsFromMatching: p.availableBedsFromMatching,
 
-    // Property-level bed summary
     bedSummary: {
       totalBeds: p.allBedsCount,
       emptyBeds: p.emptyBeds.length,
       occupiedBeds: p.occupiedBedsFromMatching || 0,
       fullyEmptyRoomsCount: p.fullyEmptyRooms.length,
       roomsWithVacanciesCount: p.roomsWithVacancies.length,
+    },
+
+    summary: p.summary || null,
+
+    sourceDetails: {
+      roomsEndpoint: 'getRoomsUnassigned (fallback getRooms)',
+      reservationsEndpoint: 'getReservations (tonight)',
+      fetchedAt: new Date().toISOString(),
     },
 
     availableRoomTypes: p.availableRoomTypes,

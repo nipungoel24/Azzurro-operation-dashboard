@@ -8,6 +8,60 @@ const PROPERTY_SHORT = {
   'Central Sydney': 'Central', 'The Pyrmont Budget Hotel': 'Pyrmont', 'Olympic Hotel': 'Olympic',
 };
 
+const PYRMONT_ALIASES = ['Pyrmont', 'Pyrmont Budget', 'The Pyrmont Budget Hotel', '11 Pyrmont Bridge'];
+
+function isPyrmontProperty(name) {
+  return PYRMONT_ALIASES.some(alias => name && name.toLowerCase().includes(alias.toLowerCase()));
+}
+
+function resolvePropertyAlias(responsePropName, filterName) {
+  if (responsePropName === filterName) return true;
+  if (isPyrmontProperty(responsePropName) && isPyrmontProperty(filterName)) return true;
+  return false;
+}
+
+function normaliseLegacyEmptyRooms(legacyEmptyRooms) {
+  if (!legacyEmptyRooms || !Array.isArray(legacyEmptyRooms) || legacyEmptyRooms.length === 0) return [];
+  return legacyEmptyRooms.map(r => ({
+    roomId: r.roomId || null,
+    roomName: r.roomName || '',
+    roomTypeName: r.roomTypeName || 'Unknown',
+    totalBeds: r.totalBeds || 1,
+    emptyBedCount: r.emptyBedCount || 1,
+    occupiedBedCount: r.occupiedBedCount || 0,
+    emptyBeds: r.emptyBeds || [{ bedName: r.roomName }],
+    _partialVacancy: r._partialVacancy || false,
+  }));
+}
+
+function deriveDataSuspect(prop) {
+  if (!prop) return false;
+  if (prop.apiSuspect || prop.roomsSuspect || prop.authFailed) return true;
+  if (prop.fetchError && (!prop.fullyEmptyRooms || prop.fullyEmptyRooms.length === 0) && (!prop.roomsWithVacancies || prop.roomsWithVacancies.length === 0) && (!prop.emptyBeds || prop.emptyBeds.length === 0)) return true;
+  return false;
+}
+
+function shouldUseLegacyFallback(prop) {
+  if (!prop) return false;
+  const hasNewRooms = (prop.fullyEmptyRooms && prop.fullyEmptyRooms.length > 0) || (prop.roomsWithVacancies && prop.roomsWithVacancies.length > 0);
+  if (hasNewRooms) return false;
+  return Array.isArray(prop.emptyRooms) && prop.emptyRooms.length > 0;
+}
+
+function getNormalizedFullyEmptyRooms(prop) {
+  if (!prop) return [];
+  if (!shouldUseLegacyFallback(prop)) return prop.fullyEmptyRooms || [];
+  const legacy = normaliseLegacyEmptyRooms(prop.emptyRooms);
+  return legacy.filter(r => !r._partialVacancy);
+}
+
+function getNormalizedRoomsWithVacancies(prop) {
+  if (!prop) return [];
+  if (!shouldUseLegacyFallback(prop)) return prop.roomsWithVacancies || [];
+  const legacy = normaliseLegacyEmptyRooms(prop.emptyRooms);
+  return legacy.filter(r => r._partialVacancy);
+}
+
 const DEFAULT_CHECKLIST = [
   'Check bunk beds by tugging them; confirm there are no loose screws or noise',
   'Confirm AC is OFF', 'Confirm pest spray is DONE',
@@ -85,9 +139,17 @@ export default function EmptyRoomsLive({ darkMode, cachedData, initialLoading, r
     } catch (err) { setError(err.message); } finally { setSyncing(false); }
   };
 
-  const filteredData = !roomsData ? [] : filterProperty === 'All' ? roomsData : roomsData.filter(p => p.propertyName === filterProperty);
-  const properties = !roomsData ? [] : roomsData.map(p => p.propertyName);
+  const normalizedData = !roomsData ? [] : roomsData.map(p => ({
+    ...p,
+    dataSuspect: deriveDataSuspect(p),
+    fullyEmptyRooms: getNormalizedFullyEmptyRooms(p),
+    roomsWithVacancies: getNormalizedRoomsWithVacancies(p),
+  }));
+  const filteredData = !normalizedData.length ? [] : filterProperty === 'All' ? normalizedData : normalizedData.filter(p => resolvePropertyAlias(p.propertyName, filterProperty) || p.propertyName === filterProperty);
+  const properties = !normalizedData.length ? [] : normalizedData.map(p => p.propertyName);
   const toggleExpand = (key) => { setExpandedRoom(prev => prev === key ? null : key); };
+  const hasSuspectData = filteredData.some(p => p.dataSuspect && (!p.fullyEmptyRooms || p.fullyEmptyRooms.length === 0) && (!p.roomsWithVacancies || p.roomsWithVacancies.length === 0));
+  const allDataSuspect = filteredData.length > 0 && filteredData.every(p => p.dataSuspect);
 
   const handleAddChecklistRoom = () => {
     const input = checklistRoomInput.trim(); const selectedProp = filterProperty === 'All' ? properties[0] || '' : filterProperty;
@@ -115,6 +177,12 @@ export default function EmptyRoomsLive({ darkMode, cachedData, initialLoading, r
   const totalFullyEmptyRooms = filteredData.reduce((s, p) => s + (p.fullyEmptyRooms || []).length, 0);
   const totalEmptyBeds = filteredData.reduce((s, p) => s + (p.emptyBeds || []).length, 0);
   const totalRoomsWithVacancies = filteredData.reduce((s, p) => s + (p.roomsWithVacancies || []).length, 0);
+
+  function naturalSortRoom(a, b) {
+    const numA = parseInt((a.roomName || '').replace(/\D/g, ''), 10) || 0;
+    const numB = parseInt((b.roomName || '').replace(/\D/g, ''), 10) || 0;
+    return numA - numB;
+  }
 
   return (
     <div className="space-y-6">
@@ -156,14 +224,14 @@ export default function EmptyRoomsLive({ darkMode, cachedData, initialLoading, r
 
         <div className="mt-4 flex flex-wrap items-center gap-2">
           <div className="flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold text-slate-500 dark:border-slate-700 dark:text-slate-400"><span className="text-[10px]">{totalFullyEmptyRooms}</span> fully empty rooms</div>
+          {totalRoomsWithVacancies > 0 && (<div className="flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold text-amber-500 dark:border-amber-500/30"><span className="text-[10px]">{totalRoomsWithVacancies}</span> partially available rooms</div>)}
           <div className="flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold text-slate-500 dark:border-slate-700 dark:text-slate-400"><span className="text-[10px]">{totalEmptyBeds}</span> empty beds</div>
-          {totalRoomsWithVacancies > 0 && (<div className="flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold text-amber-500 dark:border-amber-500/30"><span className="text-[10px]">{totalRoomsWithVacancies}</span> rooms with vacancies</div>)}
           <div className="flex-1" />
-          <button onClick={() => handlePreviewTasks(filterProperty)} disabled={taskLoading || syncing || totalFullyEmptyRooms === 0} className="inline-flex items-center gap-2 rounded-xl bg-indigo-500/10 px-4 py-2 text-xs font-bold text-indigo-400 hover:bg-indigo-500/20 disabled:opacity-30">
+          <button onClick={() => handlePreviewTasks(filterProperty)} disabled={taskLoading || syncing || totalFullyEmptyRooms === 0} className="inline-flex items-center gap-2 rounded-xl bg-indigo-500/10 px-4 py-2 text-xs font-bold text-indigo-400 hover:bg-indigo-500/20 disabled:opacity-30" title={hasSuspectData && totalFullyEmptyRooms === 0 ? 'Disabled: room-level data is incomplete or suspect. Sync Now to refresh.' : totalFullyEmptyRooms === 0 ? 'No empty rooms found' : ''}>
             <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 6v6m0 0v6m0-6h6m-6 0H6" /></svg>
             Create Daily Empty-Room Checks
           </button>
-          <button onClick={handlePrepareWhatsApp} disabled={whatsAppLoading || totalFullyEmptyRooms === 0 && totalRoomsWithVacancies === 0} className="inline-flex items-center gap-2 rounded-xl bg-emerald-500/10 px-4 py-2 text-xs font-bold text-emerald-400 hover:bg-emerald-500/20 disabled:opacity-30">
+          <button onClick={handlePrepareWhatsApp} disabled={whatsAppLoading || (totalFullyEmptyRooms === 0 && totalRoomsWithVacancies === 0)} className="inline-flex items-center gap-2 rounded-xl bg-emerald-500/10 px-4 py-2 text-xs font-bold text-emerald-400 hover:bg-emerald-500/20 disabled:opacity-30" title={hasSuspectData && totalFullyEmptyRooms === 0 && totalRoomsWithVacancies === 0 ? 'Disabled: room-level data is incomplete or suspect. Sync Now to refresh.' : totalFullyEmptyRooms === 0 && totalRoomsWithVacancies === 0 ? 'No empty rooms or vacancies found' : ''}>
             <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" /></svg>
             Prepare WhatsApp Update
           </button>
@@ -192,54 +260,107 @@ export default function EmptyRoomsLive({ darkMode, cachedData, initialLoading, r
             <section key={prop.propertyId} className={`rounded-[28px] border p-5 md:p-6 shadow-sm ${darkMode ? 'border-white/10 bg-[#1a1d23]/75' : 'border-white/70 bg-white/70'}`}>
               <div className="flex items-center justify-between mb-4">
                 <div><h4 className="text-lg font-bold text-slate-900 dark:text-slate-100">{PROPERTY_SHORT[prop.propertyName]} — {prop.propertyName}</h4>
-                  <div className="flex gap-4 text-xs text-slate-400 mt-1"><span>Capacity: {prop.capacity}</span><span>Occupied: {prop.occupiedBeds}</span><span>Available: {prop.bedsLeft}</span><span>Occupancy: {prop.occupancy?.toFixed(1)}%</span></div>
+                  <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-400 mt-1">
+                    <span>Capacity: {prop.capacity}{prop.propertyType === 'hostel' ? ' beds' : ' rooms'}</span>
+                    {prop.occupancy != null ? <span>Occupied: {prop.occupiedBeds}</span> : <span className="text-amber-500">Occupied: unknown</span>}
+                    {prop.bedsLeft != null ? <span>Available: {prop.bedsLeft}</span> : <span className="text-amber-500">Available: unknown</span>}
+                    {prop.occupancy != null ? <span>Occupancy: {prop.occupancy.toFixed(1)}%</span> : <span className="text-amber-500">Occupancy: unknown</span>}
+                  </div>
+                  <div className="flex gap-3 text-[10px] text-slate-500 dark:text-slate-400 mt-1">
+                    <span>Fully empty rooms: {(prop.fullyEmptyRooms || []).filter(r => (r.roomCapacity != null ? r.emptyBedCount >= r.roomCapacity : (r.emptyBedCount === r.totalBeds || r.emptyBedCount === r.totalBeds))).length}</span>
+                    <span>Rooms with vacant beds: {(prop.roomsWithVacancies || []).length}</span>
+                  </div>
                 </div>
-                {(prop.apiSuspect || prop.roomsSuspect || prop.authFailed) && (
+                {(prop.apiSuspect || prop.roomsSuspect || prop.authFailed || prop.dataSuspect) && (
                   <div className="flex flex-col items-end gap-1">
-                    <span className={`text-[10px] px-2 py-1 rounded-full font-bold ${prop.authFailed ? 'bg-red-500/10 text-red-400' : 'bg-amber-500/10 text-amber-500'}`}>{prop.authFailed ? 'Auth Failed' : 'Data Suspect'}</span>
+                    <span className={`text-[10px] px-2 py-1 rounded-full font-bold ${prop.authFailed ? 'bg-red-500/10 text-red-400' : prop.dataSuspect ? 'bg-amber-500/10 text-amber-500' : 'bg-amber-500/10 text-amber-500'}`}>
+                      {prop.authFailed ? 'Auth Failed' : prop.dataSuspect ? 'Data Suspect' : 'API Suspect'}
+                    </span>
                     {prop.fetchError && <span className={`text-[9px] px-2 py-0.5 rounded-full max-w-[200px] truncate ${darkMode ? 'bg-red-500/5 text-red-400/70' : 'bg-red-50 text-red-500'}`} title={prop.fetchError}>{prop.fetchError.length > 60 ? prop.fetchError.slice(0, 60) + '...' : prop.fetchError}</span>}
                   </div>
                 )}
               </div>
               {(prop.fullyEmptyRooms && prop.fullyEmptyRooms.length > 0) ? (
                 <div className="grid gap-3 grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
-                  {prop.fullyEmptyRooms.map((room, i) => {
+                  {[...prop.fullyEmptyRooms].sort(naturalSortRoom).map((room, i) => {
                     const roomKey = `${prop.propertyId}:${room.roomName}`; const isExpanded = expandedRoom === roomKey;
+                    const isHotelRoom = prop.propertyType === 'hotel';
+                    const hasCapacity = room.roomCapacity != null && room.roomCapacity > 0;
+                    const effectiveTotal = hasCapacity ? room.roomCapacity : room.totalBeds;
+                    const isFullyEmpty = hasCapacity ? room.emptyBedCount >= room.roomCapacity : (room.emptyBedCount === room.totalBeds);
+
                     return (
                       <div key={i} className={`rounded-xl border p-3 transition-all cursor-pointer ${darkMode ? 'border-emerald-500/20 bg-emerald-500/5 hover:bg-emerald-500/10' : 'border-emerald-200 bg-emerald-50 hover:bg-emerald-100'}`} onClick={() => toggleExpand(roomKey)}>
                         <div className="flex items-start justify-between">
-                          <div><p className="text-sm font-bold text-slate-900 dark:text-slate-100">{room.roomName}</p><p className="text-[10px] text-slate-400 mt-0.5">{room.roomTypeName}</p></div>
-                          <span className="text-[10px] px-1.5 py-0.5 rounded-full font-bold bg-emerald-500 text-white">{room.emptyBedCount}/{room.totalBeds} free</span>
+                          <div>
+                            <p className="text-sm font-bold text-slate-900 dark:text-slate-100">{room.roomName}</p>
+                            <p className="text-[10px] text-slate-400 mt-0.5">{room.roomTypeName}{hasCapacity && !isHotelRoom ? ` — ${effectiveTotal}-person room` : ''}</p>
+                          </div>
+                          <span className="text-[10px] px-1.5 py-0.5 rounded-full font-bold bg-emerald-500 text-white">
+                            {isHotelRoom ? 'Room available' : `${room.emptyBedCount} of ${effectiveTotal} free`}
+                          </span>
                         </div>
+                        {room.notes && (
+                          <div className="mt-1 text-[9px] text-amber-500 italic">{room.notes}</div>
+                        )}
                         {isExpanded && (
                           <div className="mt-3 pt-3 border-t border-emerald-500/20 space-y-2">
-                            <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-slate-400">Empty Beds</p>
-                            <div className="flex flex-wrap gap-1">{(room.emptyBeds || []).map((bed, bi) => (<span key={bi} className="text-[10px] px-2 py-0.5 rounded-md bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 font-mono">{bed.bedName}</span>))}</div>
-                            <div className="grid grid-cols-2 gap-1 text-[10px] text-slate-400"><span>Total: {room.totalBeds}</span><span>Occupied: {room.occupiedBedCount}</span><span>Empty: {room.emptyBedCount}</span><span>Room ID: {room.roomId || 'N/A'}</span></div>
+                            {!isHotelRoom && (room.emptyBeds || []).length > 0 && (
+                              <>
+                                <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-slate-400">Available beds</p>
+                                <div className="flex flex-wrap gap-1">{(room.emptyBeds || []).map((bed, bi) => (<span key={bi} className="text-[10px] px-2 py-0.5 rounded-md bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 font-mono">{bed.bedName}</span>))}</div>
+                              </>
+                            )}
+                            <div className="grid grid-cols-2 gap-1 text-[10px] text-slate-400">
+                              {hasCapacity && <span>Room capacity: {effectiveTotal}</span>}
+                              <span>Empty: {room.emptyBedCount}</span>
+                              <span>Occupied: {room.occupiedBedCount}</span>
+                              <span>Room ID: {room.roomId || 'N/A'}</span>
+                            </div>
                           </div>
                         )}
-                        {!isExpanded && (room.emptyBeds || []).length > 0 && (
-                          <div className="mt-2 flex flex-wrap gap-1">
-                            {(room.emptyBeds || []).slice(0, 3).map((bed, bi) => (<span key={bi} className="text-[9px] px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 font-mono">{bed.bedName}</span>))}
-                            {(room.emptyBeds || []).length > 3 && <span className="text-[9px] text-slate-400">+{room.emptyBeds.length - 3} more</span>}
+                        {!isExpanded && !isHotelRoom && (room.emptyBeds || []).length > 0 && (
+                          <div className="mt-2">
+                            {(room.emptyBeds || []).length <= 5
+                              ? <span className="text-[10px] text-slate-400">View {room.emptyBeds.length} available bed{room.emptyBeds.length !== 1 ? 's' : ''}</span>
+                              : <span className="text-[10px] text-slate-400">View all {room.emptyBeds.length} available beds</span>
+                            }
                           </div>
                         )}
                       </div>
                     );
                   })}
                 </div>
+              ) : prop.dataSuspect && prop.fullyEmptyRooms && prop.fullyEmptyRooms.length === 0 && prop.roomsWithVacancies && prop.roomsWithVacancies.length === 0 ? (
+                <div className={`rounded-xl border p-4 ${darkMode ? 'border-amber-500/20 bg-amber-500/5' : 'border-amber-100 bg-amber-50'}`}>
+                  <p className="text-sm font-semibold text-amber-600 dark:text-amber-400">Availability summary received, but room-level details could not be determined.</p>
+                  <div className="mt-2 flex flex-wrap gap-3 text-xs text-amber-500/80 dark:text-amber-400/70">
+                    <span>Available reported: {prop.bedsLeft != null ? prop.bedsLeft : (prop.summary?.dashboardAvailable != null ? prop.summary.dashboardAvailable : 'N/A')}</span>
+                    <span>Detailed rooms found: {(prop.fullyEmptyRooms || []).length + (prop.roomsWithVacancies || []).length}</span>
+                    {prop.summary && <span>Capacity: {prop.summary.capacity}</span>}
+                  </div>
+                </div>
               ) : prop.roomSummary ? (
                 <div className={`rounded-xl border p-4 ${darkMode ? 'border-white/10 bg-white/[0.03]' : 'border-slate-200 bg-slate-50'}`}><p className="text-sm font-semibold text-slate-600 dark:text-slate-300">{prop.roomSummary}</p></div>
               ) : (
                 <p className={`text-sm text-center py-4 ${darkMode ? 'text-slate-500' : 'text-slate-400'}`}>
-                  {prop.authFailed ? 'Cloudbeds auth failed. Set API keys in environment.' : prop.fetchError ? prop.fetchError : prop.apiSuspect ? 'Unable to determine empty rooms — API data suspect. Try Sync Now.' : 'No empty rooms reported.'}
+                  {prop.authFailed ? 'Cloudbeds auth failed. Set API keys in environment.' : prop.fetchError ? prop.fetchError : prop.apiSuspect || prop.dataSuspect ? 'Unable to determine empty rooms — API data suspect. Try Sync Now.' : 'No empty rooms reported.'}
                 </p>
               )}
               {prop.roomsWithVacancies && prop.roomsWithVacancies.length > 0 && (
                 <div className="mt-4">
-                  <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-amber-500 mb-2">Rooms with vacancies ({prop.roomsWithVacancies.length})</p>
+                  <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-amber-500 mb-2">Partially available rooms ({prop.roomsWithVacancies.length})</p>
                   <div className="grid gap-2 grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6">
-                    {prop.roomsWithVacancies.map((room, i) => (<div key={i} className={`rounded-lg border px-2 py-1.5 text-center text-[10px] ${darkMode ? 'border-amber-500/20 bg-amber-500/5' : 'border-amber-200 bg-amber-50'}`}><span className="font-bold text-slate-700 dark:text-slate-300">{room.roomName}</span><span className="ml-1 text-amber-500">{room.emptyBedCount}/{room.totalBeds} free</span></div>))}
+                    {[...prop.roomsWithVacancies].sort(naturalSortRoom).map((room, i) => {
+                      const hasCapacity = room.roomCapacity != null && room.roomCapacity > 0;
+                      const effectiveTotal = hasCapacity ? room.roomCapacity : room.totalBeds;
+                      return (
+                        <div key={i} className={`rounded-lg border px-2 py-1.5 text-center text-[10px] ${darkMode ? 'border-amber-500/20 bg-amber-500/5' : 'border-amber-200 bg-amber-50'}`}>
+                          <span className="font-bold text-slate-700 dark:text-slate-300">{room.roomName}</span>
+                          <span className="ml-1 text-amber-500">{room.emptyBedCount} of {effectiveTotal} available</span>
+                        </div>
+                      );
+                    })}
                   </div>
                 </div>
               )}
@@ -247,21 +368,52 @@ export default function EmptyRoomsLive({ darkMode, cachedData, initialLoading, r
           ))}
 
           {/* EMPTY BEDS view */}
-          {viewMode === 'emptyBeds' && filteredData.map(prop => (
+          {viewMode === 'emptyBeds' && filteredData.map(prop => {
+            const isHotel = prop.propertyType === 'hotel';
+            return (
             <section key={prop.propertyId} className={`rounded-[28px] border p-5 md:p-6 shadow-sm ${darkMode ? 'border-white/10 bg-[#1a1d23]/75' : 'border-white/70 bg-white/70'}`}>
-              <div className="flex items-center justify-between mb-4"><div><h4 className="text-lg font-bold text-slate-900 dark:text-slate-100">{PROPERTY_SHORT[prop.propertyName]} — {prop.propertyName}</h4><div className="flex gap-3 text-xs text-slate-400 mt-1"><span>Empty beds: {prop.emptyBeds?.length || 0}</span><span>Available out of: {prop.allBedsCount || prop.capacity}</span></div></div></div>
+              <div className="flex items-center justify-between mb-4">
+                <div>
+                  <h4 className="text-lg font-bold text-slate-900 dark:text-slate-100">{PROPERTY_SHORT[prop.propertyName]} — {prop.propertyName}</h4>
+                  <div className="flex gap-3 text-xs text-slate-400 mt-1">
+                    <span>Empty beds: {prop.emptyBeds?.length || 0}</span>
+                    <span>Capacity: {prop.capacity}</span>
+                    <span>Fully empty rooms: {(prop.fullyEmptyRooms || []).length}</span>
+                    <span>Partially available: {prop.roomsWithVacancies?.length || 0}</span>
+                  </div>
+                </div>
+              </div>
               {prop.emptyBeds && prop.emptyBeds.length > 0 ? (
                 <div className="space-y-3">
                   {(() => {
                     const grouped = {};
                     for (const bed of prop.emptyBeds) { const key = bed.roomName || 'Unknown'; if (!grouped[key]) grouped[key] = { roomName: key, beds: [], roomTypeName: bed.roomTypeName || 'Unknown' }; grouped[key].beds.push(bed); }
-                    return Object.values(grouped).map((group, gi) => {
+                    return [...Object.values(grouped)].sort(naturalSortRoom).map((group, gi) => {
                       const fullRoom = (prop.fullyEmptyRooms || []).find(r => r.roomName === group.roomName);
-                      const isFullEmpty = !!fullRoom; const contextRoom = fullRoom || (prop.roomsWithVacancies || []).find(r => r.roomName === group.roomName);
+                      const partialRoom = (prop.roomsWithVacancies || []).find(r => r.roomName === group.roomName);
+                      const contextRoom = fullRoom || partialRoom;
+                      const isFullEmpty = !!fullRoom;
+                      const hasCapacity = contextRoom?.roomCapacity != null && contextRoom.roomCapacity > 0;
+                      const effectiveTotal = hasCapacity ? contextRoom.roomCapacity : (contextRoom?.totalBeds || group.beds.length);
                       return (
                         <div key={gi} className={`rounded-xl border p-3 ${darkMode ? 'border-white/10 bg-white/[0.02]' : 'border-slate-100 bg-slate-50'}`}>
-                          <div className="flex items-center justify-between mb-2"><div><span className="font-bold text-sm text-slate-800 dark:text-slate-200">{group.roomName}</span><span className="text-[10px] text-slate-400 ml-2">{group.roomTypeName}</span></div><span className={`text-[10px] px-2 py-0.5 rounded-full font-bold ${isFullEmpty ? 'bg-emerald-500 text-white' : 'bg-amber-500 text-white'}`}>{isFullEmpty ? 'Fully Empty' : 'Partially Empty'}</span></div>
-                          {contextRoom && <div className="flex gap-2 text-[10px] text-slate-400 mb-2"><span>Empty: {contextRoom.emptyBedCount}</span><span>Occupied: {contextRoom.occupiedBedCount}</span><span>Total: {contextRoom.totalBeds}</span></div>}
+                          <div className="flex items-center justify-between mb-2">
+                            <div>
+                              <span className="font-bold text-sm text-slate-800 dark:text-slate-200">{group.roomName}</span>
+                              <span className="text-[10px] text-slate-400 ml-2">{group.roomTypeName}</span>
+                            </div>
+                            <span className={`text-[10px] px-2 py-0.5 rounded-full font-bold ${isFullEmpty ? 'bg-emerald-500 text-white' : 'bg-amber-500 text-white'}`}>
+                              {isHotel && isFullEmpty ? 'Room available' : isFullEmpty ? 'Fully empty' : 'Partially available'}
+                            </span>
+                          </div>
+                          {contextRoom && (
+                            <div className="flex gap-2 text-[10px] text-slate-400 mb-2">
+                              {hasCapacity && <span>Capacity: {effectiveTotal}</span>}
+                              <span>Empty: {contextRoom.emptyBedCount}</span>
+                              <span>Occupied: {contextRoom.occupiedBedCount}</span>
+                              {hasCapacity && !isHotel && <span className="font-semibold text-slate-500">{contextRoom.emptyBedCount} of {effectiveTotal} beds available</span>}
+                            </div>
+                          )}
                           <div className="flex flex-wrap gap-1.5">{group.beds.map((bed, bi) => (<span key={bi} className="text-[10px] px-2 py-1 rounded-md bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 font-mono">{bed.bedName}</span>))}</div>
                         </div>
                       );
@@ -270,7 +422,7 @@ export default function EmptyRoomsLive({ darkMode, cachedData, initialLoading, r
                 </div>
               ) : (<p className={`text-sm text-center py-4 ${darkMode ? 'text-slate-500' : 'text-slate-400'}`}>{prop.authFailed ? 'Cloudbeds auth failed.' : prop.fetchError ? prop.fetchError : 'No empty beds reported.'}</p>)}
             </section>
-          ))}
+          );})}
 
           {/* CHECKLIST view */}
           {viewMode === 'checklist' && (
@@ -336,8 +488,31 @@ export default function EmptyRoomsLive({ darkMode, cachedData, initialLoading, r
             </section>
           )}
 
-          {viewMode !== 'checklist' && filteredData.length > 0 && filteredData.every(p => (p.fullyEmptyRooms || []).length === 0 && (p.roomsWithVacancies || []).length === 0) && (
-            <div className={`rounded-[28px] border border-dashed p-10 text-center ${darkMode ? 'border-slate-800 bg-[#15181d]/65' : 'border-slate-200 bg-white/65'}`}><svg className="mx-auto h-12 w-12 text-emerald-400" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" /></svg><h4 className="mt-4 text-lg font-black font-serif-display text-slate-900 dark:text-slate-100">All Properties Full</h4><p className="mt-2 text-sm text-slate-500 dark:text-slate-400">No empty rooms or beds found.</p></div>
+          {viewMode !== 'checklist' && filteredData.length > 0 && hasSuspectData && allDataSuspect && (
+            <div className={`rounded-[28px] border p-6 text-center ${darkMode ? 'border-amber-500/20 bg-amber-500/5' : 'border-amber-200 bg-amber-50'}`}>
+              <svg className="mx-auto h-12 w-12 text-amber-400" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-2.5L13.732 4c-.77-.833-1.964-.833-2.732 0L4.082 16.5c-.77.833.192 2.5 1.732 2.5z" /></svg>
+              <h4 className="mt-4 text-lg font-black font-serif-display text-amber-600 dark:text-amber-400">Availability Summary Only</h4>
+              <p className="mt-2 text-sm text-amber-600/80 dark:text-amber-400/80 max-w-md mx-auto">Availability summary received, but room-level details could not be determined. Tonight reservation fetch or room inventory may have failed.</p>
+              {filteredData.map(prop => (
+                <div key={prop.propertyId} className="mt-3 inline-flex items-center gap-3 rounded-xl border px-4 py-2 text-xs font-semibold text-amber-600 dark:text-amber-400 dark:border-amber-500/30">
+                  <span>{PROPERTY_SHORT[prop.propertyName] || prop.propertyName}</span>
+                  <span className="text-amber-500">Available reported: {prop.bedsLeft != null ? prop.bedsLeft : (prop.summary?.dashboardAvailable != null ? prop.summary.dashboardAvailable : 'N/A')}</span>
+                  <span className="text-amber-500">Detailed rooms found: {(prop.fullyEmptyRooms || []).length + (prop.roomsWithVacancies || []).length}</span>
+                </div>
+              ))}
+              <p className="mt-4 text-xs text-amber-500/70 dark:text-amber-400/60">Create Daily Empty-Room Checks and Prepare WhatsApp Update are disabled until detailed room data is available. Try Sync Now to refresh.</p>
+            </div>
+          )}
+
+          {viewMode !== 'checklist' && filteredData.length > 0 && !allDataSuspect && filteredData.every(p => (p.fullyEmptyRooms || []).length === 0 && (p.roomsWithVacancies || []).length === 0) && (
+            <div className={`rounded-[28px] border border-dashed p-10 text-center ${darkMode ? 'border-slate-800 bg-[#15181d]/65' : 'border-slate-200 bg-white/65'}`}><svg className="mx-auto h-12 w-12 text-emerald-400" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" /></svg><h4 className="mt-4 text-lg font-black font-serif-display text-slate-900 dark:text-slate-100">All Properties Full</h4><p className="mt-2 text-sm text-slate-500 dark:text-slate-400">No empty rooms or partially available beds found.</p></div>
+          )}
+
+          {viewMode !== 'checklist' && filteredData.length > 0 && !allDataSuspect && hasSuspectData && (
+            <div className={`rounded-[28px] border border-dashed p-6 text-center ${darkMode ? 'border-amber-500/15 bg-amber-500/[0.03]' : 'border-amber-200 bg-amber-50/50'}`}>
+              <svg className="mx-auto h-10 w-10 text-amber-400" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
+              <p className="mt-3 text-sm text-amber-600/80 dark:text-amber-400/80 max-w-md mx-auto">Some properties have suspect or incomplete data. Room-level actions are disabled for those properties.</p>
+            </div>
           )}
         </div>
       )}
@@ -352,7 +527,7 @@ export default function EmptyRoomsLive({ darkMode, cachedData, initialLoading, r
               <div><label className="text-[10px] font-bold uppercase tracking-[0.24em] text-slate-400">Task Category</label><select value={taskConfig.taskCategory} onChange={e => setTaskConfig(prev => ({ ...prev, taskCategory: e.target.value }))} className={`mt-1 w-full rounded-xl border px-4 py-2 text-sm ${darkMode ? 'border-slate-700 bg-slate-900 text-slate-100' : 'border-slate-200 bg-white text-slate-800'}`}><option value="overnight_maintenance">Overnight Maintenance</option><option value="cockroach_spraying">Overnight Pest Control</option><option value="ac_check">Overnight AC Check</option><option value="empty_room_check">Daily Empty-Room Check</option></select></div>
               <div><label className="text-[10px] font-bold uppercase tracking-[0.24em] text-slate-400">Shift</label><select value={taskConfig.shift} onChange={e => setTaskConfig(prev => ({ ...prev, shift: e.target.value }))} className={`mt-1 w-full rounded-xl border px-4 py-2 text-sm ${darkMode ? 'border-slate-700 bg-slate-900 text-slate-100' : 'border-slate-200 bg-white text-slate-800'}`}><option value="overnight">Overnight</option><option value="night">Night</option><option value="afternoon">Afternoon</option><option value="morning">Morning</option></select></div>
               <div className={`rounded-xl border p-3 ${darkMode ? 'border-slate-700 bg-slate-800/50' : 'border-slate-100 bg-slate-50'}`}><p className="text-xs font-semibold text-slate-600 dark:text-slate-300 mb-2">Checklist:</p>{DEFAULT_CHECKLIST.map((item, i) => (<div key={i} className="flex items-start gap-2 text-xs text-slate-500 dark:text-slate-400 py-0.5"><span className="text-emerald-500 mt-0.5">&#10003;</span><span>{item}</span></div>))}</div>
-              <div className={`rounded-xl border p-3 ${darkMode ? 'border-slate-700 bg-slate-800/50' : 'border-slate-100 bg-slate-50'}`}><p className="text-xs font-semibold text-slate-600 dark:text-slate-300">{taskPreview.newTasksCount} new task{taskPreview.newTasksCount !== 1 ? 's' : ''} to create</p>{taskPreview.existingDuplicates > 0 && <p className="text-xs text-amber-500 mt-1">{taskPreview.existingDuplicates} already exist (will be skipped)</p>}<div className="mt-2 space-y-1 max-h-32 overflow-y-auto">{taskPreview.plannedTasks.map((t, i) => (<div key={i} className={`flex items-center gap-2 text-[10px] px-2 py-1 rounded ${t.alreadyExists ? 'bg-amber-500/5 text-amber-400' : 'bg-emerald-500/5 text-emerald-400'}`}><span>{t.alreadyExists ? '\u26A0' : '\u2713'}</span><span>{t.propertyName}: Room {t.roomName} ({t.emptyBedCount}/{t.totalBeds} empty)</span></div>))}</div></div>
+              <div className={`rounded-xl border p-3 ${darkMode ? 'border-slate-700 bg-slate-800/50' : 'border-slate-100 bg-slate-50'}`}><p className="text-xs font-semibold text-slate-600 dark:text-slate-300">{taskPreview.newTasksCount} new task{taskPreview.newTasksCount !== 1 ? 's' : ''} to create</p>{taskPreview.existingDuplicates > 0 && <p className="text-xs text-amber-500 mt-1">{taskPreview.existingDuplicates} already exist (will be skipped)</p>}<div className="mt-2 space-y-1 max-h-32 overflow-y-auto">{taskPreview.plannedTasks.map((t, i) => (<div key={i} className={`flex items-center gap-2 text-[10px] px-2 py-1 rounded ${t.alreadyExists ? 'bg-amber-500/5 text-amber-400' : 'bg-emerald-500/5 text-emerald-400'}`}><span>{t.alreadyExists ? '\u26A0' : '\u2713'}</span><span>{t.propertyName}: {t.roomName} ({t.emptyBedCount}{t.totalBeds != null && t.totalBeds > 0 ? ` of ${t.totalBeds}` : ''} empty)</span></div>))}</div></div>
             </div>
             <div className="mt-5 flex gap-3 justify-end"><button onClick={() => { setShowTaskModal(false); setTaskPreview(null); }} className="rounded-xl border px-4 py-2 text-sm font-semibold text-slate-500 dark:border-slate-700 dark:text-slate-400">Cancel</button><button onClick={handleConfirmGenerateTasks} disabled={syncing || taskPreview.newTasksCount === 0} className="rounded-xl bg-indigo-600 px-5 py-2 text-sm font-bold text-white hover:bg-indigo-500 disabled:opacity-50">{syncing ? 'Creating...' : `Generate ${taskPreview.newTasksCount} Tasks`}</button></div>
           </div>
