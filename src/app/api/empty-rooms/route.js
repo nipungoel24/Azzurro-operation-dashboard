@@ -6,7 +6,8 @@ export async function GET(request) {
     const { searchParams } = new URL(request.url);
     const propertyName = searchParams.get('propertyName');
     const forceRefresh = searchParams.get('refresh') === 'true';
-    const today = new Date().toISOString().split('T')[0];
+    const sydneyNow = new Date(new Date().toLocaleString('en-US', { timeZone: 'Australia/Sydney' }));
+    const today = sydneyNow.toISOString().split('T')[0];
 
     if (!forceRefresh) {
       const cached = getCachedEmptyRooms();
