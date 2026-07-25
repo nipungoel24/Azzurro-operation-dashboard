@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/app/api/auth/[...nextauth]/route';
 import { prisma } from '@/lib/prisma';
-import { createAuditLog, SOURCES } from '@/services/audit';
+import { createAuditLog, getAuditLogs, SOURCES } from '@/services/audit';
 
 const MAX_UPDATE_LENGTH = 2000;
 const MIN_UPDATE_LENGTH = 1;
@@ -16,7 +16,7 @@ export async function POST(request, { params }) {
 
     const { id } = await params;
     const body = await request.json();
-    const { text, idempotencyKey } = body;
+    const { text } = body;
 
     if (!text || !text.trim()) {
       return NextResponse.json({ error: 'Update text is required' }, { status: 400 });
@@ -35,7 +35,6 @@ export async function POST(request, { params }) {
       return NextResponse.json({ error: 'Task not found' }, { status: 404 });
     }
 
-    const existingUpdates = Array.isArray(task.updates) ? task.updates : [];
     const newUpdate = {
       id: `${Date.now()}_${Math.random().toString(36).slice(2, 9)}`,
       text: trimmed,
@@ -44,11 +43,6 @@ export async function POST(request, { params }) {
       at: new Date().toISOString(),
     };
 
-    const updatedTask = await prisma.scheduledTask.update({
-      where: { id },
-      data: { updates: [...existingUpdates, newUpdate] },
-    });
-
     await createAuditLog({
       entityType: 'scheduled_task',
       entityId: id,
@@ -56,8 +50,9 @@ export async function POST(request, { params }) {
       changedByEmail: session.user.email,
       changedByName: session.user.name || session.user.email,
       source: SOURCES.UI,
-      summary: `Added update: ${trimmed.slice(0, 100)}`,
-    }).catch(() => {});
+      summary: trimmed.slice(0, 250),
+      newData: JSON.stringify(newUpdate),
+    });
 
     return NextResponse.json({
       success: true,
@@ -77,11 +72,39 @@ export async function POST(request, { params }) {
 export async function GET(request, { params }) {
   try {
     const { id } = await params;
-    const task = await prisma.scheduledTask.findUnique({ where: { id }, select: { id: true, updates: true } });
+    const task = await prisma.scheduledTask.findUnique({ where: { id }, select: { id: true } });
     if (!task) {
       return NextResponse.json({ error: 'Task not found' }, { status: 404 });
     }
-    const updates = Array.isArray(task.updates) ? task.updates : [];
+    const logs = await getAuditLogs({
+      entityType: 'scheduled_task',
+      entityId: id,
+      action: 'TASK_UPDATE_ADDED',
+      limit: 100,
+    });
+    const updates = [];
+    for (const log of logs) {
+      try {
+        const data = typeof log.newData === 'string' ? JSON.parse(log.newData) : log.newData;
+        if (data && data.text) {
+          updates.push({
+            id: data.id || log.id,
+            text: data.text,
+            by: data.by || log.changedByName || log.changedByEmail,
+            at: data.at || log.createdAt,
+          });
+        }
+      } catch {
+        if (log.summary) {
+          updates.push({
+            id: log.id,
+            text: log.summary,
+            by: log.changedByName || log.changedByEmail,
+            at: log.createdAt,
+          });
+        }
+      }
+    }
     return NextResponse.json({ success: true, updates });
   } catch (err) {
     console.error('[updates] GET error:', err.message?.slice(0, 200));

@@ -185,7 +185,6 @@ model ScheduledTask {
   updatedByName       String?
   handoffNotes        String?
   parentTaskId        String?
-  updates             Json?
   version             Int       @default(1)
   createdAt           DateTime  @default(now())
   updatedAt           DateTime  @updatedAt

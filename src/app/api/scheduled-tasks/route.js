@@ -4,6 +4,7 @@ import { NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '../auth/[...nextauth]/route';
 import { getScheduledTasks, createScheduledTask } from '@/services/scheduling';
+import { enrichScheduledTasksWithUpdates } from '@/services/audit';
 
 export async function GET(request) {
   try {
@@ -17,7 +18,8 @@ export async function GET(request) {
       endDate: searchParams.get('endDate') || null,
       limit: parseInt(searchParams.get('limit') || '200'),
     });
-    return NextResponse.json(tasks);
+    const enriched = await enrichScheduledTasksWithUpdates(tasks);
+    return NextResponse.json(enriched);
   } catch (err) {
     return NextResponse.json({ error: err.message }, { status: 500 });
   }
@@ -31,7 +33,8 @@ export async function POST(request) {
     }
     const body = await request.json();
     const task = await createScheduledTask(body, { email: session.user.email, name: session.user.name });
-    return NextResponse.json(task, { status: 201 });
+    const enriched = await enrichScheduledTasksWithUpdates([task]);
+    return NextResponse.json(enriched[0], { status: 201 });
   } catch (err) {
     return NextResponse.json({ error: err.message }, { status: 500 });
   }
