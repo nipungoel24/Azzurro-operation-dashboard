@@ -4,11 +4,13 @@ const SENSITIVE_PATTERNS = [
   /prisma\./i,
   /prisma\w+\./i,
   /\.prisma/i,
+  /prisma/i,
   /migration\s/i,
   /Turbopack/i,
   /webpack/i,
   /at\s+\S+\s+\((\S+:\d+:\d+)\)/g,
   /neondb\.tech/i,
+  /neon\./i,
   /postgres\w*:\/\//i,
   /DATABASE_URL/i,
   /NEXTAUTH/i,
@@ -44,6 +46,10 @@ export function normaliseRegistrationError(rawError) {
 
   if (sanitiseError(msg)) {
     return 'We could not create your account right now. Please try again shortly.';
+  }
+
+  if (msg.length < 300 && !msg.includes('\n')) {
+    return msg;
   }
 
   return 'We could not create your account right now. Please try again shortly.';

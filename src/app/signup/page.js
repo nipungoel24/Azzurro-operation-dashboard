@@ -46,7 +46,11 @@ export default function SignupPage() {
         router.push('/login?registered=true');
       }
     } catch (err) {
-      setError('An unexpected error occurred. Please try again.');
+      if (err && (err.message === 'Failed to fetch' || (typeof err.message === 'string' && err.message.toLowerCase().includes('network')))) {
+        setError('Unable to reach the server. Check your connection and try again.');
+      } else {
+        setError('We could not connect to the service right now. Please try again shortly.');
+      }
     } finally {
       setLoading(false);
     }

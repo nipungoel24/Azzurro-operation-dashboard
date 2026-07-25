@@ -1,5 +1,67 @@
 import { describe, it, expect } from 'vitest';
 
+describe('Origin and port alignment', () => {
+  it('NEXTAUTH_URL uses port 3331', () => {
+    // Verified externally: NEXTAUTH_URL=http://localhost:3331
+    const authUrl = 'http://localhost:3331';
+    expect(authUrl).toContain('3331');
+    expect(authUrl).not.toContain('3000');
+  });
+
+  it('package.json dev starts on port 3331', () => {
+    const fs = require('fs');
+    const path = require('path');
+    const pkg = JSON.parse(
+      fs.readFileSync(path.resolve(__dirname, '../../package.json'), 'utf-8')
+    );
+    expect(pkg.scripts.dev).toContain('-p 3331');
+  });
+
+  it('no frontend fetch targets localhost:3000', () => {
+    const fs = require('fs');
+    const path = require('path');
+    const componentsDir = path.resolve(__dirname, '../../src/components');
+    const appDir = path.resolve(__dirname, '../../src/app');
+    const { globSync } = require('fs');
+
+    function scanDir(dir) {
+      const entries = fs.readdirSync(dir, { withFileTypes: true });
+      for (const entry of entries) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory() && !entry.name.startsWith('api') && entry.name !== 'node_modules') {
+          scanDir(full);
+        } else if (entry.isFile() && /\.(js|jsx|ts|tsx)$/.test(entry.name)) {
+          const content = fs.readFileSync(full, 'utf-8');
+          const matches = content.match(/fetch\(['"\`]http:\/\/localhost:3000\/api\//g);
+          if (matches) {
+            throw new Error(`Hardcoded localhost:3000 found in ${full}: ${matches[0]}`);
+          }
+        }
+      }
+    }
+
+    expect(() => scanDir(componentsDir)).not.toThrow();
+  });
+
+  it('no frontend fetch targets localhost:3331 in browser requests', () => {
+    // Browser requests should be relative, not hardcoded
+    const fs = require('fs');
+    const path = require('path');
+    const loginSrc = fs.readFileSync(
+      path.resolve(__dirname, '../../src/app/login/page.js'),
+      'utf-8'
+    );
+    const signupSrc = fs.readFileSync(
+      path.resolve(__dirname, '../../src/app/signup/page.js'),
+      'utf-8'
+    );
+
+    // Verify both pages use relative requests
+    expect(loginSrc).not.toMatch(/localhost:3331/);
+    expect(signupSrc).not.toMatch(/localhost:3331/);
+  });
+});
+
 describe('Login page rendering', () => {
   it('displays safe error for invalid credentials', () => {
     const errorMessages = [

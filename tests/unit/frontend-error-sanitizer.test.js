@@ -82,6 +82,17 @@ describe('normaliseRegistrationError', () => {
     expect(normaliseRegistrationError(rawError)).toBe('We could not create your account right now. Please try again shortly.');
   });
 
+  it('passes through safe API messages', () => {
+    expect(normaliseRegistrationError('A user with this email address already exists'))
+      .toBe('A user with this email address already exists');
+    expect(normaliseRegistrationError('Missing required fields'))
+      .toBe('Missing required fields');
+    expect(normaliseRegistrationError('Invalid email address format'))
+      .toBe('Invalid email address format');
+    expect(normaliseRegistrationError('Password must be at least 6 characters long'))
+      .toBe('Password must be at least 6 characters long');
+  });
+
   it('returns generic for null/undefined', () => {
     expect(normaliseRegistrationError(null)).toBe('An unexpected error occurred.');
     expect(normaliseRegistrationError('')).toBe('An unexpected error occurred.');
