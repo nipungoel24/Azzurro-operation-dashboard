@@ -50,6 +50,7 @@ export default function ScheduleView({ darkMode, scheduleExportRef, assignTrigge
   const [editTask, setEditTask] = useState(null);
   const [updateModal, setUpdateModal] = useState(null);
   const [updateText, setUpdateText] = useState('');
+  const [updatingTask, setUpdatingTask] = useState(false);
   const [dynamicCategories, setDynamicCategories] = useState(DEFAULT_CATEGORIES);
   const [showCategoryEditor, setShowCategoryEditor] = useState(false);
   const [newCategoryLabel, setNewCategoryLabel] = useState('');
@@ -159,23 +160,26 @@ export default function ScheduleView({ darkMode, scheduleExportRef, assignTrigge
   };
 
   const handleAddUpdate = async (taskId) => {
-    if (!updateText.trim()) return;
+    if (!updateText.trim() || updatingTask) return;
+    const text = updateText.trim();
+    setUpdatingTask(true);
     try {
       const res = await fetch(`/api/scheduled-tasks/${taskId}/updates`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text: updateText.trim() }),
+        body: JSON.stringify({ text }),
       });
-      if (res.ok) {
+      const d = await res.json().catch(() => ({}));
+      if (res.ok && d.success) {
         showToast('Update added');
         setUpdateText('');
         setUpdateModal(null);
         await fetchTasks();
       } else {
-        const d = await res.json().catch(() => ({}));
         showToast(d.error || 'Failed to add update');
       }
     } catch { showToast('Network error'); }
+    setUpdatingTask(false);
   };
 
   const handleComplete = async (id) => {
@@ -641,11 +645,11 @@ export default function ScheduleView({ darkMode, scheduleExportRef, assignTrigge
             <div className="p-5 space-y-4">
               <textarea value={updateText} onChange={(e) => setUpdateText(e.target.value)} rows={3} placeholder="What's the update?" className={`w-full rounded-xl px-3.5 py-2.5 text-[13px] outline-none transition-colors resize-none ${darkMode ? 'bg-white/[0.05] border border-white/[0.08] text-slate-200 focus:border-cyan-500/40' : 'bg-slate-50 border border-slate-200 text-slate-800 focus:border-cyan-300'}`} autoFocus />
               <div className="flex gap-3">
-                <button onClick={() => { setUpdateModal(null); setUpdateText(''); }} className={`flex-1 py-2.5 rounded-xl text-[13px] font-semibold border transition-colors ${darkMode ? 'border-white/[0.08] text-slate-400 hover:bg-white/[0.04]' : 'border-slate-200 text-slate-500 hover:bg-slate-50'}`}>
+                <button onClick={() => { setUpdateModal(null); setUpdateText(''); }} className={`flex-1 py-2.5 rounded-xl text-[13px] font-semibold border transition-colors ${darkMode ? 'border-white/[0.08] text-slate-400 hover:bg-white/[0.04]' : 'border-slate-200 text-slate-500 hover:bg-slate-50'}`} disabled={updatingTask}>
                   Cancel
                 </button>
-                <button onClick={() => handleAddUpdate(updateModal)} className={`flex-1 py-2.5 rounded-xl text-[13px] font-semibold text-white transition-all active:scale-[0.97] ${darkMode ? 'bg-cyan-600 hover:bg-cyan-500' : 'bg-slate-900 hover:bg-slate-800'}`}>
-                  Add Update
+                <button onClick={() => handleAddUpdate(updateModal)} disabled={updatingTask || !updateText.trim()} className={`flex-1 py-2.5 rounded-xl text-[13px] font-semibold text-white transition-all active:scale-[0.97] ${darkMode ? 'bg-cyan-600 hover:bg-cyan-500' : 'bg-slate-900 hover:bg-slate-800'} disabled:opacity-40`}>
+                  {updatingTask ? 'Saving...' : 'Add Update'}
                 </button>
               </div>
             </div>

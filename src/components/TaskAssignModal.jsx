@@ -45,7 +45,7 @@ export default function TaskAssignModal({ open, onClose, onSave, darkMode, task 
 
   const emptyForm = () => ({
     title: '', category: 'general_cleaning', propertyName: '', scheduledStart: new Date().toISOString().split('T')[0],
-    shift: 'morning', assigneeName: '', assignedRole: 'cleaner', priority: 'medium', description: '',
+    shift: 'morning', assigneeName: '', priority: 'medium', description: '',
     recurrenceType: 'none', customInterval: 3, customUnit: 'days',
   });
 
@@ -59,7 +59,6 @@ export default function TaskAssignModal({ open, onClose, onSave, darkMode, task 
       scheduledStart: task.scheduledStart || new Date().toISOString().split('T')[0],
       shift: task.shift || 'morning',
       assigneeName: task.assigneeName || '',
-      assignedRole: task.assignedRole || 'cleaner',
       priority: task.priority || 'medium',
       description: task.description || '',
       ...rec,
@@ -173,18 +172,6 @@ export default function TaskAssignModal({ open, onClose, onSave, darkMode, task 
             <div className="flex flex-col gap-1.5">
               <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Assignee</label>
               <input type="text" value={form.assigneeName} onChange={e => set('assigneeName', e.target.value)} placeholder="Staff name" className={input} />
-            </div>
-
-            <div className="flex flex-col gap-1.5">
-              <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Role</label>
-              <select value={form.assignedRole} onChange={e => set('assignedRole', e.target.value)} className={selectCls}>
-                <option value="cleaner">Cleaner</option>
-                <option value="bed_maker">Bed Maker</option>
-                <option value="night_shift">Night Shift</option>
-                <option value="manager">Manager</option>
-                <option value="Brema">Brema</option>
-                <option value="administrator">Admin</option>
-              </select>
             </div>
           </div>
 
