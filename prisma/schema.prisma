@@ -154,6 +154,21 @@ model Facility {
   updatedAt            DateTime  @updatedAt
 }
 
+// Task Category model
+model TaskCategory {
+  id          String    @id @default(cuid())
+  name        String
+  slug        String    @unique
+  description String?
+  color       String?
+  icon        String?
+  isActive    Boolean   @default(true)
+  sortOrder   Int       @default(0)
+  archivedAt  DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+}
+
 // Scheduled Tasks model
 model ScheduledTask {
   id                  String    @id @default(cuid())
