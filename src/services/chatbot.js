@@ -9,6 +9,7 @@ import { z } from 'zod';
 
 const DEEPSEEK_API_KEY = process.env.DEEPSEEK_API_KEY || '';
 const DEEPSEEK_BASE_URL = 'https://api.deepseek.com/v1';
+const DEEPSEEK_MODEL = process.env.DEEPSEEK_MODEL || 'deepseek-v4-flash';
 
 const ALLOWED_ACTIONS = [
   'respond', 'query_schedule', 'query_incomplete_tasks', 'query_overdue_tasks', 'query_empty_rooms',
@@ -352,7 +353,7 @@ async function callDeepSeek(message, context, history = []) {
         'Authorization': `Bearer ${DEEPSEEK_API_KEY}`,
       },
       body: JSON.stringify({
-        model: 'deepseek-chat',
+        model: DEEPSEEK_MODEL,
         messages,
         temperature: 0.3,
         max_tokens: 3000,

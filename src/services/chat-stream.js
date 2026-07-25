@@ -2,6 +2,7 @@ import { createAuditLog, SOURCES } from './audit';
 
 const DEEPSEEK_API_KEY = process.env.DEEPSEEK_API_KEY || '';
 const DEEPSEEK_BASE_URL = 'https://api.deepseek.com/v1';
+const DEEPSEEK_MODEL = process.env.DEEPSEEK_MODEL || 'deepseek-v4-flash';
 
 // ── Provider detection ────────────────────────────────────────────────
 
@@ -165,7 +166,7 @@ export async function callLLM(message, history, context, toolSchemas) {
       'Authorization': `Bearer ${DEEPSEEK_API_KEY}`,
     },
     body: JSON.stringify({
-      model: 'deepseek-chat',
+      model: DEEPSEEK_MODEL,
       messages,
       temperature: 0.3,
       max_tokens: 3000,
@@ -175,7 +176,10 @@ export async function callLLM(message, history, context, toolSchemas) {
   if (!response.ok) {
     let errorText = '';
     try { errorText = (await response.json()).error?.message || ''; } catch { errorText = await response.text(); }
-    throw new Error(`API error (${response.status}): ${errorText}`);
+    const error = new Error(`API error (${response.status}): ${errorText}`);
+    error.status = response.status;
+    error.providerCode = errorText;
+    throw error;
   }
 
   const data = await response.json();
@@ -218,7 +222,7 @@ export async function callLLMStream(message, history, context, toolSchemas, onCh
       'Authorization': `Bearer ${DEEPSEEK_API_KEY}`,
     },
     body: JSON.stringify({
-      model: 'deepseek-chat',
+      model: DEEPSEEK_MODEL,
       messages,
       temperature: 0.3,
       max_tokens: 3000,
@@ -229,7 +233,10 @@ export async function callLLMStream(message, history, context, toolSchemas, onCh
   if (!response.ok) {
     let errorText = '';
     try { errorText = (await response.json()).error?.message || ''; } catch { errorText = await response.text(); }
-    throw new Error(`API error (${response.status}): ${errorText}`);
+    const error = new Error(`API error (${response.status}): ${errorText}`);
+    error.status = response.status;
+    error.providerCode = errorText;
+    throw error;
   }
 
   if (!response.body) {
@@ -261,10 +268,15 @@ export async function callLLMStream(message, history, context, toolSchemas, onCh
 
         try {
           const parsed = JSON.parse(data);
-          const delta = parsed.choices?.[0]?.delta?.content || '';
+          const choice = parsed.choices?.[0];
+          const delta = choice?.delta?.content || '';
+          const reasoning = choice?.delta?.reasoning_content || '';
           if (delta) {
             fullContent += delta;
             if (onChunk) onChunk({ type: 'chunk', content: delta });
+          }
+          if (reasoning) {
+            if (onChunk) onChunk({ type: 'reasoning', content: reasoning });
           }
         } catch {
           // Skip unparseable chunk

@@ -101,24 +101,43 @@ export async function POST(request) {
     try {
       aiResult = await callLLM(message, dbHistory, context, toolSchemas);
     } catch (err) {
-      console.error('[Chatbot] LLM error:', err.message);
+      const errMsg = err.message?.slice(0, 100) || '';
+      const status = err.status || 500;
+      console.error('[Chatbot] LLM error:', status, errMsg);
+
+      const safeMessage = classifyAPIError(status, errMsg);
+
       await prisma.chatMessage.create({
         data: {
           conversationId: conv.id,
           role: 'assistant',
-          content: `I'm unable to respond right now: ${err.message.slice(0, 200)}`,
-          errorMessage: err.message,
+          content: safeMessage,
+          errorMessage: errMsg,
         },
       });
       await prisma.chatConversation.update({ where: { id: conv.id }, data: { updatedAt: new Date() } });
-      return NextResponse.json({ error: 'Failed to get response from AI', conversationId: conv.id });
+      return NextResponse.json({ error: safeMessage, conversationId: conv.id });
     }
 
     return processAIResult(aiResult, conv, user, body);
   } catch (err) {
-    console.error('[chatbot route]', err.message?.slice(0, 100));
-    return NextResponse.json({ error: 'Server error' }, { status: 500 });
+    const errMsg = err.message?.slice(0, 100) || '';
+    const status = err.status || 500;
+    console.error('[chatbot route]', status, errMsg);
+
+    const safeMessage = classifyAPIError(status, errMsg);
+    return NextResponse.json({ error: safeMessage, classification: safeMessage }, { status });
   }
+}
+
+function classifyAPIError(status, errMsg) {
+  if (/DeepSeek API key not configured/i.test(errMsg)) return 'The AI provider credentials are not configured.';
+  if (status === 401) return 'The AI provider credentials are invalid or unavailable.';
+  if (status === 402) return 'The AI provider account has insufficient balance. Please contact the account administrator.';
+  if (status === 429) return 'The assistant is receiving too many requests. Please try again shortly.';
+  if (status === 400 || status === 422) return 'The assistant could not process that request. Please try rephrasing it.';
+  if (status === 500 || status === 503) return 'The AI provider is temporarily unavailable. Please try again shortly.';
+  return 'Server error';
 }
 
 // ── Streaming handler ─────────────────────────────────────────────────
@@ -232,8 +251,11 @@ async function handleStreamingResponse(message, history, context, toolSchemas, u
 
           await logAgentRun(conv.id, user, 'completed', { streaming: true });
         } catch (err) {
-          console.error('[Stream] Error:', err.message);
-          send({ type: 'error', error: err.message });
+          const errMsg = err.message?.slice(0, 100) || '';
+          const status = err.status || 500;
+          console.error('[Stream] Error:', status, errMsg);
+          const safeMessage = classifyAPIError(status, errMsg);
+          send({ type: 'error', error: safeMessage });
           close();
         }
         close();

@@ -266,10 +266,11 @@ async function cbFetchRoomTypeCapacityMap(propId, apiKey) {
 
   for (const room of allRooms) {
     const rtId = room.roomTypeID;
-    if (rtId && !capacityMap.has(rtId)) {
+    const rtKey = rtId != null ? String(rtId) : null;
+    if (rtKey && !capacityMap.has(rtKey)) {
       const capacity = room.totalBeds != null ? Number(room.totalBeds) : null;
       if (capacity != null && capacity > 0) {
-        capacityMap.set(rtId, { capacity, roomTypeName: room.roomTypeName || 'Unknown' });
+        capacityMap.set(rtKey, { capacity, roomTypeName: room.roomTypeName || 'Unknown' });
       }
     }
     if (room.roomID) {
@@ -463,15 +464,21 @@ function isBedOccupied(bedItem, occupiedNames, occupiedIds) {
 }
 
 function getRoomTypeCapacity(roomTypeID, roomTypeCapacityMap) {
-  if (roomTypeID && roomTypeCapacityMap.has(roomTypeID)) {
-    return roomTypeCapacityMap.get(roomTypeID).capacity;
+  if (roomTypeID != null) {
+    const key = String(roomTypeID);
+    if (roomTypeCapacityMap.has(key)) {
+      return roomTypeCapacityMap.get(key).capacity;
+    }
   }
   return null;
 }
 
 function getRoomTypeName(roomTypeID, roomTypeCapacityMap) {
-  if (roomTypeID && roomTypeCapacityMap.has(roomTypeID)) {
-    return roomTypeCapacityMap.get(roomTypeID).roomTypeName;
+  if (roomTypeID != null) {
+    const key = String(roomTypeID);
+    if (roomTypeCapacityMap.has(key)) {
+      return roomTypeCapacityMap.get(key).roomTypeName;
+    }
   }
   return null;
 }

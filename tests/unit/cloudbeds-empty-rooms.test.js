@@ -192,8 +192,11 @@ describe('Checklist constants', () => {
 // ── Room capacity from room types ─────────────────────────────────
 
 function getRoomTypeCapacity(roomTypeID, roomTypeCapacityMap) {
-  if (roomTypeID && roomTypeCapacityMap.has(roomTypeID)) {
-    return roomTypeCapacityMap.get(roomTypeID).capacity;
+  if (roomTypeID != null) {
+    const key = String(roomTypeID);
+    if (roomTypeCapacityMap.has(key)) {
+      return roomTypeCapacityMap.get(key).capacity;
+    }
   }
   return null;
 }
@@ -274,10 +277,38 @@ describe('Room capacity from room types', () => {
   });
 
   it('retrieves room type capacity from map', () => {
-    const capacityMap = new Map([[5, { capacity: 6, roomTypeName: 'Mixed POD' }], [7, { capacity: 8, roomTypeName: 'Ensuite POD' }]]);
+    const capacityMap = new Map([['5', { capacity: 6, roomTypeName: 'Mixed POD' }], ['7', { capacity: 8, roomTypeName: 'Ensuite POD' }]]);
     expect(getRoomTypeCapacity(5, capacityMap)).toBe(6);
     expect(getRoomTypeCapacity(7, capacityMap)).toBe(8);
     expect(getRoomTypeCapacity(999, capacityMap)).toBeNull();
+  });
+
+  it('normalises string and numeric roomTypeID keys', () => {
+    const capacityMap = new Map([['663240', { capacity: 4, roomTypeName: '4-Shared Dorm' }], ['663243', { capacity: 6, roomTypeName: '6-Shared Dorm' }]]);
+    expect(getRoomTypeCapacity('663240', capacityMap)).toBe(4);
+    expect(getRoomTypeCapacity(663243, capacityMap)).toBe(6);
+    expect(getRoomTypeCapacity('999999', capacityMap)).toBeNull();
+  });
+
+  it('four-person room with three vacant beds shows 3 of 4', () => {
+    const room = { roomName: 'Room 2', roomTypeID: '663240', roomCapacity: 4, totalBeds: 3, emptyBedCount: 3, emptyBeds: [1, 2, 3] };
+    const normalized = normalizeRoom(room);
+    expect(normalized.totalBeds).toBe(4);
+    expect(normalized.emptyBedCount).toBe(3);
+  });
+
+  it('denominator never equals emptyBeds.length merely because capacity is missing', () => {
+    const room = { roomName: 'Room 20', roomTypeID: null, roomCapacity: null, totalBeds: 2, emptyBedCount: 2, emptyBeds: [1, 2] };
+    const normalized = normalizeRoom(room);
+    expect(normalized.totalBeds).toBe(2);
+    expect(normalized.totalBeds).not.toBe(6);
+  });
+
+  it('property-specific room-type mapping resolves correct capacity', () => {
+    const pyrmontMap = new Map([['663240', { capacity: 4, roomTypeName: '4-Shared' }]]);
+    const centralMap = new Map([['663240', { capacity: 6, roomTypeName: '6-Shared' }]]);
+    expect(getRoomTypeCapacity('663240', pyrmontMap)).toBe(4);
+    expect(getRoomTypeCapacity('663240', centralMap)).toBe(6);
   });
 });
 
