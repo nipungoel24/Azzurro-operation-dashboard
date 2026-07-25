@@ -8,11 +8,11 @@ datasource db {
 
 // User Table for Login
 model User {
-  id       String  @id @default(cuid())
-  email    String  @unique
-  password String  // Hashed password
+  id       String @id @default(cuid())
+  email    String @unique
+  password String // Hashed password
   name     String
-  role     String  @default("viewer")
+  role     String @default("viewer")
 }
 
 // Generic Tasks Table (existing — kept for backward compatibility)
@@ -66,97 +66,97 @@ model AuditLog {
 
 // Property model
 model Property {
-  id                    String   @id @default(cuid())
-  name                  String
-  code                  String?
-  aliases               String?  // JSON array of aliases
-  address               String?
-  closestStations       String?  // JSON array
-  timezone              String   @default("Australia/Sydney")
-  cloudbedsPropertyId   String?
-  cloudbedsApiKey       String?
-  capacity              Int      @default(0)
-  declaredBeds          Int?
-  declaredRooms         Int?
-  declaredBathrooms     Int?
+  id                       String   @id @default(cuid())
+  name                     String
+  code                     String?
+  aliases                  String? // JSON array of aliases
+  address                  String?
+  closestStations          String? // JSON array
+  timezone                 String   @default("Australia/Sydney")
+  cloudbedsPropertyId      String?
+  cloudbedsApiKey          String?
+  capacity                 Int      @default(0)
+  declaredBeds             Int?
+  declaredRooms            Int?
+  declaredBathrooms        Int?
   declaredPrivateBathrooms Int?
   declaredSharedBathrooms  Int?
-  verificationStatus    String   @default("needs_verification")
-  active                Boolean  @default(true)
-  notes                 String?
-  createdAt             DateTime @default(now())
-  updatedAt             DateTime @updatedAt
+  verificationStatus       String   @default("needs_verification")
+  active                   Boolean  @default(true)
+  notes                    String?
+  createdAt                DateTime @default(now())
+  updatedAt                DateTime @updatedAt
 }
 
 // Room model
 model Room {
-  id                   String   @id @default(cuid())
-  propertyId           String
-  propertyCode         String?
-  cloudbedsRoomId      String?
-  roomNumber           String
-  normalizedRoomKey    String?  // e.g. CENTRAL_SYDNEY:ROOM_101
-  building             String?
-  floor                String?
-  bedCount             Int?
-  bedDescription       String?
-  roomType             String?
-  roomSize             String?
-  bathroomArrangement  String?  // ensuite, detached_private, shared, owner_occupied
-  assignedBathroomId   String?
-  isEnsuite            Boolean  @default(false)
-  isDetachedPrivate    Boolean  @default(false)
-  hasSharedBathroom    Boolean  @default(false)
-  ownerOccupied        Boolean  @default(false)
-  cleaningRequired     Boolean  @default(true)
-  fridge               Boolean  @default(false)
-  airConditioning      String?
-  storage              String?
-  rcdBedsidePlugs      Boolean?
-  roomSetup            String?
-  operationalNotes     String?
-  verificationStatus   String   @default("imported_unverified")
-  active               Boolean  @default(true)
-  createdAt            DateTime @default(now())
-  updatedAt            DateTime @updatedAt
+  id                  String   @id @default(cuid())
+  propertyId          String
+  propertyCode        String?
+  cloudbedsRoomId     String?
+  roomNumber          String
+  normalizedRoomKey   String? // e.g. CENTRAL_SYDNEY:ROOM_101
+  building            String?
+  floor               String?
+  bedCount            Int?
+  bedDescription      String?
+  roomType            String?
+  roomSize            String?
+  bathroomArrangement String? // ensuite, detached_private, shared, owner_occupied
+  assignedBathroomId  String?
+  isEnsuite           Boolean  @default(false)
+  isDetachedPrivate   Boolean  @default(false)
+  hasSharedBathroom   Boolean  @default(false)
+  ownerOccupied       Boolean  @default(false)
+  cleaningRequired    Boolean  @default(true)
+  fridge              Boolean  @default(false)
+  airConditioning     String?
+  storage             String?
+  rcdBedsidePlugs     Boolean?
+  roomSetup           String?
+  operationalNotes    String?
+  verificationStatus  String   @default("imported_unverified")
+  active              Boolean  @default(true)
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
 }
 
 // Facility model (includes bathrooms)
 model Facility {
-  id                    String   @id @default(cuid())
-  propertyId            String
-  propertyCode          String?
-  roomId                String?
-  assignedRoomId        String?
-  type                  String   // bathroom, kitchen, etc.
-  name                  String
-  bathroomType          String?  // ensuite, detached_private, shared_full_bathroom, shared_toilet, shared_shower, combined_shower_toilet, multi_fixture, owner_occupied, unknown
-  building              String?
-  floor                 String?
-  floorOrArea           String?
-  locationDescription   String?
-  isShared              Boolean  @default(false)
-  isPrivate             Boolean  @default(false)
-  isEnsuite             Boolean  @default(false)
-  showerCount           Int?
-  toiletCount           Int?
-  cleaningRequired      Boolean  @default(true)
-  ownerOccupied         Boolean  @default(false)
-  active                Boolean  @default(true)
-  verificationStatus    String   @default("needs_verification")
-  lastDeepCleanedAt     DateTime?
-  lastVentCleanedAt     DateTime?
-  cleaningRequirements  String?
-  defaultTaskFrequency  String?
-  maintenanceNotes      String?
-  notes                 String?
-  createdAt             DateTime @default(now())
-  updatedAt             DateTime @updatedAt
+  id                   String    @id @default(cuid())
+  propertyId           String
+  propertyCode         String?
+  roomId               String?
+  assignedRoomId       String?
+  type                 String // bathroom, kitchen, etc.
+  name                 String
+  bathroomType         String? // ensuite, detached_private, shared_full_bathroom, shared_toilet, shared_shower, combined_shower_toilet, multi_fixture, owner_occupied, unknown
+  building             String?
+  floor                String?
+  floorOrArea          String?
+  locationDescription  String?
+  isShared             Boolean   @default(false)
+  isPrivate            Boolean   @default(false)
+  isEnsuite            Boolean   @default(false)
+  showerCount          Int?
+  toiletCount          Int?
+  cleaningRequired     Boolean   @default(true)
+  ownerOccupied        Boolean   @default(false)
+  active               Boolean   @default(true)
+  verificationStatus   String    @default("needs_verification")
+  lastDeepCleanedAt    DateTime?
+  lastVentCleanedAt    DateTime?
+  cleaningRequirements String?
+  defaultTaskFrequency String?
+  maintenanceNotes     String?
+  notes                String?
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
 }
 
 // Scheduled Tasks model
 model ScheduledTask {
-  id                  String   @id @default(cuid())
+  id                  String    @id @default(cuid())
   propertyId          String?
   propertyName        String?
   facilityId          String?
@@ -172,9 +172,9 @@ model ScheduledTask {
   assigneeId          String?
   assigneeName        String?
   assignedRole        String?
-  priority            String   @default("medium")
-  status              String   @default("scheduled")
-  recurrenceReference  String?
+  priority            String    @default("medium")
+  status              String    @default("scheduled")
+  recurrenceReference String?
   generatedSource     String?
   incompleteReason    String?
   completionNotes     String?
@@ -185,14 +185,14 @@ model ScheduledTask {
   updatedByName       String?
   handoffNotes        String?
   parentTaskId        String?
-  version             Int      @default(1)
-  createdAt           DateTime @default(now())
-  updatedAt           DateTime @updatedAt
+  version             Int       @default(1)
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
 }
 
 // Empty Room Snapshot model
 model EmptyRoomSnapshot {
-  id                String   @id @default(cuid())
+  id                String    @id @default(cuid())
   propertyId        String
   propertyName      String
   externalRoomId    String?
@@ -203,58 +203,58 @@ model EmptyRoomSnapshot {
   cleaningStatus    String?
   lastDeparture     DateTime?
   nextArrival       DateTime?
-  deepCleanRequired Boolean  @default(false)
-  pestSprayRequired Boolean  @default(false)
+  deepCleanRequired Boolean   @default(false)
+  pestSprayRequired Boolean   @default(false)
   existingTaskId    String?
   syncRunId         String?
-  dataSource        String   @default("cloudbeds")
+  dataSource        String    @default("cloudbeds")
   syncWarning       String?
-  syncedAt          DateTime @default(now())
-  createdAt         DateTime @default(now())
+  syncedAt          DateTime  @default(now())
+  createdAt         DateTime  @default(now())
 }
 
 // Shift Handoff model
 model ShiftHandoff {
-  id              String   @id @default(cuid())
-  propertyId      String?
-  propertyName    String?
-  shiftFrom       String?
-  shiftTo         String?
-  preparedBy      String?
-  preparedByName  String?
-  notes           String?
-  acknowledged    Boolean  @default(false)
-  acknowledgedBy  String?
-  acknowledgedAt  DateTime?
-  taskIds         String?
-  createdAt       DateTime @default(now())
-  updatedAt       DateTime @updatedAt
+  id             String    @id @default(cuid())
+  propertyId     String?
+  propertyName   String?
+  shiftFrom      String?
+  shiftTo        String?
+  preparedBy     String?
+  preparedByName String?
+  notes          String?
+  acknowledged   Boolean   @default(false)
+  acknowledgedBy String?
+  acknowledgedAt DateTime?
+  taskIds        String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
 }
 
 // Cloudbeds Sync Run model
 model CloudbedsSyncRun {
-  id              String   @id @default(cuid())
-  propertyId      String?
-  propertyName    String?
-  status          String   @default("running")
-  roomsFound      Int      @default(0)
-  roomsUpdated    Int      @default(0)
-  errors          String?
-  startedAt       DateTime @default(now())
-  completedAt     DateTime?
+  id           String    @id @default(cuid())
+  propertyId   String?
+  propertyName String?
+  status       String    @default("running")
+  roomsFound   Int       @default(0)
+  roomsUpdated Int       @default(0)
+  errors       String?
+  startedAt    DateTime  @default(now())
+  completedAt  DateTime?
 }
 
 // ── Chat Models (Agent 3) ────────────────────────────────────────────
 
 model ChatConversation {
-  id        String    @id @default(cuid())
+  id        String   @id @default(cuid())
   userId    String?
   userEmail String?
   title     String?
-  messages  String    @default("[]") // legacy opaque field, kept for migration
-  archived  Boolean   @default(false)
-  createdAt DateTime  @default(now())
-  updatedAt DateTime  @updatedAt
+  messages  String   @default("[]") // legacy opaque field, kept for migration
+  archived  Boolean  @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   chatMessages       ChatMessage[]
   chatAttachments    ChatAttachment[]
@@ -265,9 +265,9 @@ model ChatConversation {
 model ChatMessage {
   id             String   @id @default(cuid())
   conversationId String
-  role           String   // user, assistant, tool_request, tool_result, system
-  content        String   // markdown content
-  rawJson        String?  // raw tool-call or result JSON
+  role           String // user, assistant, tool_request, tool_result, system
+  content        String // markdown content
+  rawJson        String? // raw tool-call or result JSON
   attachmentId   String?
   toolCallId     String?
   correlationId  String?
@@ -275,45 +275,45 @@ model ChatMessage {
   tokenCount     Int?
   createdAt      DateTime @default(now())
 
-  conversation ChatConversation  @relation(fields: [conversationId], references: [id], onDelete: Cascade)
-  attachment   ChatAttachment?   @relation(fields: [attachmentId], references: [id])
+  conversation ChatConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  attachment   ChatAttachment?  @relation(fields: [attachmentId], references: [id])
 }
 
 model ChatAttachment {
-  id             String   @id @default(cuid())
+  id             String    @id @default(cuid())
   conversationId String
-  fileName       String   // sanitized original name
-  originalName   String   // original filename (display only)
+  fileName       String // sanitized original name
+  originalName   String // original filename (display only)
   mimeType       String
-  fileSize       Int      // bytes
-  storageType    String   @default("temp") // temp, s3, postgres
-  storageRef     String?  // path or URL
-  extractedText  String?  // parsed content for LLM context
-  extractedMeta  String?  // row counts, sheet names, etc. (JSON)
-  previewData    String?  // compact preview for UI (JSON)
-  status         String   @default("pending") // pending, processed, failed, expired
+  fileSize       Int // bytes
+  storageType    String    @default("temp") // temp, s3, postgres
+  storageRef     String? // path or URL
+  extractedText  String? // parsed content for LLM context
+  extractedMeta  String? // row counts, sheet names, etc. (JSON)
+  previewData    String? // compact preview for UI (JSON)
+  status         String    @default("pending") // pending, processed, failed, expired
   errorMessage   String?
   expiresAt      DateTime?
-  createdAt      DateTime @default(now())
+  createdAt      DateTime  @default(now())
 
   conversation ChatConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
   messages     ChatMessage[]
 }
 
 model AgentRun {
-  id             String   @id @default(cuid())
+  id             String    @id @default(cuid())
   conversationId String
   userId         String?
   userEmail      String?
-  status         String   @default("running") // running, completed, cancelled, error
-  modelProvider  String?  // deepseek, openai, gemini
-  modelId        String?  // deepseek-chat, gpt-4o, etc.
+  status         String    @default("running") // running, completed, cancelled, error
+  modelProvider  String? // deepseek, openai, gemini
+  modelId        String? // deepseek-chat, gpt-4o, etc.
   inputTokens    Int?
   outputTokens   Int?
   errorMessage   String?
   durationMs     Int?
   correlationId  String?
-  startedAt      DateTime @default(now())
+  startedAt      DateTime  @default(now())
   completedAt    DateTime?
 
   conversation ChatConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
@@ -321,17 +321,17 @@ model AgentRun {
 }
 
 model AgentToolCall {
-  id          String   @id @default(cuid())
-  runId       String
-  toolName    String
-  toolParams  String?  // JSON
-  toolResult  String?  // JSON
-  status      String   @default("pending") // pending, approved, rejected, executed, failed
+  id           String    @id @default(cuid())
+  runId        String
+  toolName     String
+  toolParams   String? // JSON
+  toolResult   String? // JSON
+  status       String    @default("pending") // pending, approved, rejected, executed, failed
   errorMessage String?
-  audited     Boolean  @default(false)
-  auditLogId  String?
-  calledAt    DateTime @default(now())
-  completedAt DateTime?
+  audited      Boolean   @default(false)
+  auditLogId   String?
+  calledAt     DateTime  @default(now())
+  completedAt  DateTime?
 
   run AgentRun @relation(fields: [runId], references: [id], onDelete: Cascade)
 }
@@ -342,9 +342,9 @@ model AgentConfirmation {
   userId         String?
   userEmail      String?
   token          String    @unique // short-lived confirmation token
-  action         String    // tool action name
-  params         String    // validated params (JSON)
-  summary        String?   // human-readable summary
+  action         String // tool action name
+  params         String // validated params (JSON)
+  summary        String? // human-readable summary
   status         String    @default("pending") // pending, approved, rejected, executed, expired
   executedBy     String?
   executedAt     DateTime?
