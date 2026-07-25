@@ -1,10 +1,12 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
+import ErrorCard from './ErrorCard';
 
 export default function ActivityHistory({ darkMode }) {
   const [logs, setLogs] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
   const [filterEntityType, setFilterEntityType] = useState('');
   const [filterSource, setFilterSource] = useState('');
 
@@ -21,8 +23,10 @@ export default function ActivityHistory({ darkMode }) {
       const res = await fetch(`/api/audit-logs?${params}`);
       const data = await res.json();
       if (Array.isArray(data)) setLogs(data);
+      setError(null);
     } catch (err) {
       console.error('Failed:', err);
+      setError('Unable to connect');
     } finally {
       setLoading(false);
     }
@@ -102,6 +106,8 @@ export default function ActivityHistory({ darkMode }) {
 
       {loading ? (
         <p className="text-center text-slate-400 py-8">Loading history...</p>
+      ) : error ? (
+        <ErrorCard message="We could not connect to the service right now. Please try again shortly." onRetry={async () => { setLoading(true); setError(null); await fetchLogs(); }} darkMode={darkMode} />
       ) : (
         <section className="space-y-2">
           {logs.map(log => (

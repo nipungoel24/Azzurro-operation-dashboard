@@ -3,6 +3,7 @@
 import React, { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
+import { normaliseRegistrationError } from '../../utils/frontend/errorSanitizer';
 
 export default function SignupPage() {
   const [name, setName] = useState('');
@@ -38,7 +39,8 @@ export default function SignupPage() {
       const data = await res.json();
 
       if (!res.ok) {
-        setError(data.error || 'Failed to sign up.');
+        const safeMsg = normaliseRegistrationError(data.error);
+        setError(safeMsg || 'Failed to sign up.');
       } else {
         // Success! Redirect to login page
         router.push('/login?registered=true');

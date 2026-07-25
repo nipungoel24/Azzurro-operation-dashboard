@@ -6,6 +6,7 @@ import CompactCalendar from './schedule/CompactCalendar';
 import SelectedDayTaskPanel from './schedule/SelectedDayTaskPanel';
 import ExportFilterModal from './schedule/ExportFilterModal';
 import CategoryManager from './schedule/CategoryManager';
+import ErrorCard from './ErrorCard';
 import { sydneyToday, sydneyTodayStr, MONTHS } from '../utils/scheduleDateUtils';
 import { generateCopyText, downloadCSV, downloadDocx } from '../utils/scheduleExportUtils';
 
@@ -37,6 +38,7 @@ const STATUSES = [
 export default function ScheduleView({ darkMode, scheduleExportRef, assignTrigger }) {
   const [tasks, setTasks] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [fetchError, setFetchError] = useState(null);
   const [filterProperty, setFilterProperty] = useState('');
   const [filterStatus, setFilterStatus] = useState('');
   const [filterCategory, setFilterCategory] = useState('');
@@ -80,8 +82,10 @@ export default function ScheduleView({ darkMode, scheduleExportRef, assignTrigge
       const res = await fetch(`/api/scheduled-tasks?${params}`);
       const data = await res.json();
       if (Array.isArray(data)) setTasks(data);
+      setFetchError(null);
     } catch (err) {
       console.error('Failed:', err);
+      setFetchError('Unable to connect');
     }
   }, [filterProperty, filterStatus, filterCategory]);
 
@@ -491,7 +495,9 @@ export default function ScheduleView({ darkMode, scheduleExportRef, assignTrigge
       </section>
 
       {/* Calendar View — Compact split layout */}
-      {viewMode === 'calendar' && (
+      {fetchError ? (
+        <ErrorCard message="We could not connect to the service right now. Please try again shortly." onRetry={async () => { setLoading(true); setFetchError(null); await fetchTasks(); setLoading(false); }} darkMode={darkMode} />
+      ) : viewMode === 'calendar' && (
         <section className={`rounded-[28px] border p-4 md:p-5 shadow-sm backdrop-blur-xl ${darkMode ? 'border-white/10 bg-[#1a1d23]/75' : 'border-white/70 bg-white/70'}`}>
           <div className="flex flex-col lg:flex-row gap-5 lg:gap-6">
             {/* Left: Compact Calendar */}
@@ -530,7 +536,7 @@ export default function ScheduleView({ darkMode, scheduleExportRef, assignTrigge
       )}
 
       {/* List View */}
-      {viewMode === 'list' && (
+      {!fetchError && viewMode === 'list' && (
         <section className="space-y-6">
           {loading ? (
             <p className="text-center text-slate-400 py-8">Loading...</p>

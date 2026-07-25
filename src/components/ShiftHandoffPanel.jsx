@@ -1,10 +1,12 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
+import ErrorCard from './ErrorCard';
 
 export default function ShiftHandoffPanel({ darkMode }) {
   const [handoffs, setHandoffs] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState({
     propertyName: '',
@@ -22,8 +24,10 @@ export default function ShiftHandoffPanel({ darkMode }) {
       const res = await fetch('/api/handoffs');
       const data = await res.json();
       if (Array.isArray(data)) setHandoffs(data);
+      setError(null);
     } catch (err) {
       console.error('Failed:', err);
+      setError('Unable to connect');
     } finally {
       setLoading(false);
     }
@@ -124,6 +128,8 @@ export default function ShiftHandoffPanel({ darkMode }) {
 
       {loading ? (
         <p className="text-center text-slate-400 py-8">Loading...</p>
+      ) : error ? (
+        <ErrorCard message="We could not connect to the service right now. Please try again shortly." onRetry={async () => { setLoading(true); setError(null); await fetchHandoffs(); }} darkMode={darkMode} />
       ) : (
         <section className="space-y-3">
           {handoffs.map(h => (

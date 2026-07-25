@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
+import ErrorCard from './ErrorCard';
 
 const PROPERTY_SHORT = {
   'Potts Point': 'PP', 'Surry Hills': 'Flinders', 'Darling Harbour': 'Allen',
@@ -13,7 +14,7 @@ const DEFAULT_CHECKLIST = [
   'Confirm Room and Bed are CLEAN', 'Confirm lights are OFF',
 ];
 
-export default function EmptyRoomsLive({ darkMode, cachedData, initialLoading, refreshing, onRefresh }) {
+export default function EmptyRoomsLive({ darkMode, cachedData, initialLoading, refreshing, fetchError, onRefresh }) {
   const [viewMode, setViewMode] = useState('emptyRooms');
   const [filterProperty, setFilterProperty] = useState('All');
   const [expandedRoom, setExpandedRoom] = useState(null);
@@ -177,7 +178,9 @@ export default function EmptyRoomsLive({ darkMode, cachedData, initialLoading, r
         </div>
       )}
 
-      {initialLoading && !roomsData ? (
+      {fetchError ? (
+        <ErrorCard message="We could not connect to the service right now. Please try again shortly." onRetry={() => onRefresh && onRefresh(true)} darkMode={darkMode} />
+      ) : initialLoading && !roomsData ? (
         <div className={`rounded-[28px] border border-dashed p-10 text-center ${darkMode ? 'border-slate-800 bg-[#15181d]/65' : 'border-slate-200 bg-white/65'}`}>
           <svg className="mx-auto h-8 w-8 animate-spin text-indigo-500" fill="none" viewBox="0 0 24 24"><circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" /><path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" /></svg>
           <p className="mt-4 text-sm text-slate-400">Loading empty rooms data...</p>

@@ -4,6 +4,7 @@ import React, { useState, useEffect } from 'react';
 import { signIn } from 'next-auth/react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
+import { normaliseAuthError } from '../../utils/frontend/errorSanitizer';
 
 export default function LoginPage() {
   const [email, setEmail] = useState('');
@@ -41,13 +42,15 @@ export default function LoginPage() {
       });
 
       if (res?.error) {
-        setError('Invalid email or password.');
-      } else {
+        setError(normaliseAuthError(res.error));
+      } else if (res?.ok) {
         router.push('/');
         router.refresh();
+      } else {
+        setError('We could not connect to the service right now. Please try again shortly.');
       }
     } catch (err) {
-      setError('An unexpected error occurred. Please try again.');
+      setError('Unable to reach the server. Check your connection and try again.');
     } finally {
       setLoading(false);
     }

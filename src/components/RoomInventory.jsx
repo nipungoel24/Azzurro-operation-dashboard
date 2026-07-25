@@ -1,10 +1,12 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
+import ErrorCard from './ErrorCard';
 
 export default function RoomInventory({ darkMode }) {
   const [rooms, setRooms] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
   const [filterProp, setFilterProp] = useState('');
 
   const PROP_CODES = ['', 'CENTRAL_SYDNEY', 'POTTS_POINT', 'SURRY_HILLS', 'DARLING_HARBOUR', 'OLYMPIC', 'PYRMONT_BUDGET'];
@@ -13,6 +15,7 @@ export default function RoomInventory({ darkMode }) {
     let ignore = false;
     async function load() {
       setLoading(true);
+      setError(null);
       const params = new URLSearchParams();
       if (filterProp) params.set('propertyCode', filterProp);
       try {
@@ -20,7 +23,7 @@ export default function RoomInventory({ darkMode }) {
         const data = await r.json();
         if (!ignore && Array.isArray(data)) setRooms(data);
       } catch {
-        // ignore
+        if (!ignore) setError('Unable to connect');
       } finally {
         if (!ignore) setLoading(false);
       }
@@ -49,7 +52,9 @@ export default function RoomInventory({ darkMode }) {
         </select>
       </section>
 
-      {loading ? <p className="text-center text-slate-400 py-8">Loading...</p> : (
+      {loading ? <p className="text-center text-slate-400 py-8">Loading...</p> : error ? (
+        <ErrorCard message="We could not connect to the service right now. Please try again shortly." onRetry={() => window.location.reload()} darkMode={darkMode} />
+      ) : (
         <div className="grid gap-2 grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
           {rooms.map(r => {
             const badge = bathBadge(r);

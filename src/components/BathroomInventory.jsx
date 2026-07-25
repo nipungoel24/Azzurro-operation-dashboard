@@ -1,10 +1,12 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
+import ErrorCard from './ErrorCard';
 
 export default function BathroomInventory({ darkMode }) {
   const [bathrooms, setBathrooms] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
   const [filterProp, setFilterProp] = useState('');
 
   const PROP_CODES = ['', 'CENTRAL_SYDNEY', 'POTTS_POINT', 'SURRY_HILLS', 'DARLING_HARBOUR', 'OLYMPIC', 'PYRMONT_BUDGET'];
@@ -13,6 +15,7 @@ export default function BathroomInventory({ darkMode }) {
     let ignore = false;
     async function load() {
       setLoading(true);
+      setError(null);
       const params = new URLSearchParams();
       if (filterProp) params.set('propertyCode', filterProp);
       try {
@@ -20,7 +23,7 @@ export default function BathroomInventory({ darkMode }) {
         const data = await r.json();
         if (!ignore && Array.isArray(data)) setBathrooms(data);
       } catch {
-        // ignore
+        if (!ignore) setError('Unable to connect');
       } finally {
         if (!ignore) setLoading(false);
       }
@@ -66,7 +69,9 @@ export default function BathroomInventory({ darkMode }) {
         </select>
       </section>
 
-      {loading ? <p className="text-center text-slate-400 py-8">Loading...</p> : (
+      {loading ? <p className="text-center text-slate-400 py-8">Loading...</p> : error ? (
+        <ErrorCard message="We could not connect to the service right now. Please try again shortly." onRetry={() => window.location.reload()} darkMode={darkMode} />
+      ) : (
         <section className="space-y-2">
           {bathrooms.map(b => (
             <article key={b.id} className={`rounded-xl border p-3 flex items-start justify-between ${b.ownerOccupied ? (darkMode ? 'border-violet-500/20 bg-violet-500/5' : 'border-violet-200 bg-violet-50') : (darkMode ? 'border-white/10 bg-[#1a1d23]/75' : 'border-white/70 bg-white/70')}`}>

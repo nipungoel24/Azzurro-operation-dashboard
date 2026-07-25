@@ -1,17 +1,30 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
+import ErrorCard from './ErrorCard';
 
 export default function PropertyInventory({ darkMode }) {
   const [properties, setProperties] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
 
   useEffect(() => {
-    fetch('/api/inventory')
-      .then(r => r.json())
-      .then(data => { if (Array.isArray(data)) setProperties(data); })
-      .catch(() => {})
-      .finally(() => setLoading(false));
+    let ignore = false;
+    async function load() {
+      setLoading(true);
+      setError(null);
+      try {
+        const r = await fetch('/api/inventory');
+        const data = await r.json();
+        if (!ignore) { if (Array.isArray(data)) setProperties(data); }
+      } catch {
+        if (!ignore) setError('Unable to connect');
+      } finally {
+        if (!ignore) setLoading(false);
+      }
+    }
+    load();
+    return () => { ignore = true; };
   }, []);
 
   const statusColor = (status) => {
@@ -26,6 +39,22 @@ export default function PropertyInventory({ darkMode }) {
   };
 
   if (loading) return <p className="text-center text-slate-400 py-8">Loading inventory...</p>;
+
+  if (error) return (
+    <ErrorCard message="We could not connect to the service right now. Please try again shortly." onRetry={async () => {
+      setLoading(true);
+      setError(null);
+      try {
+        const r = await fetch('/api/inventory');
+        const data = await r.json();
+        if (Array.isArray(data)) setProperties(data);
+      } catch {
+        setError('Unable to connect');
+      } finally {
+        setLoading(false);
+      }
+    }} darkMode={darkMode} />
+  );
 
   return (
     <div className="space-y-6">

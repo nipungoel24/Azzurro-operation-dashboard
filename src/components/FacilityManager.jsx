@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
+import ErrorCard from './ErrorCard';
 
 const FACILITY_OPTIONS = [
   { value: 'bathroom', label: 'Bathroom' },
@@ -25,6 +26,7 @@ export default function FacilityManager({ darkMode }) {
   const [facilities, setFacilities] = useState([]);
   const [properties, setProperties] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
   const [filterProperty, setFilterProperty] = useState('');
   const [filterType, setFilterType] = useState('');
 
@@ -46,8 +48,10 @@ export default function FacilityManager({ darkMode }) {
       const res = await fetch(`/api/facilities?${params}`);
       const data = await res.json();
       if (Array.isArray(data)) setFacilities(data);
+      setError(null);
     } catch (err) {
       console.error('Failed to fetch facilities:', err);
+      setError('Unable to connect');
     }
   };
 
@@ -127,6 +131,14 @@ export default function FacilityManager({ darkMode }) {
   };
 
   if (loading) return <div className="p-8 text-center text-slate-400">Loading facilities...</div>;
+
+  if (error) {
+    return (
+      <div className="space-y-6">
+        <ErrorCard message="We could not connect to the service right now. Please try again shortly." onRetry={async () => { setLoading(true); setError(null); await Promise.all([fetchFacilities(), fetchProperties()]); setLoading(false); }} darkMode={darkMode} />
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6">

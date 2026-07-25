@@ -235,6 +235,8 @@ export default function Home() {
   const getTodayStr = () => new Date().toISOString().split("T")[0];
 
   const [tasks, setTasks] = useState([]);
+  const [tasksLoading, setTasksLoading] = useState(true);
+  const [tasksError, setTasksError] = useState(null);
   const [activeView, setActiveView] = useState("board");
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [filterProperty, setFilterProperty] = useState("All");
@@ -252,6 +254,7 @@ export default function Home() {
   const [emptyRoomsCache, setEmptyRoomsCache] = useState(null);
   const [emptyRoomsLoading, setEmptyRoomsLoading] = useState(true);
   const [emptyRoomsRefreshing, setEmptyRoomsRefreshing] = useState(false);
+  const [emptyRoomsError, setEmptyRoomsError] = useState(null);
   const emptyRoomsFetched = useRef(false);
 
   const fetchEmptyRoomsCached = async (force = false) => {
@@ -260,14 +263,19 @@ export default function Home() {
     } else {
       setEmptyRoomsRefreshing(true);
     }
+    setEmptyRoomsError(null);
     try {
       const url = force ? '/api/empty-rooms?refresh=true' : '/api/empty-rooms';
       const res = await fetch(url);
       if (res.ok) {
         const data = await res.json();
         setEmptyRoomsCache(data);
+      } else {
+        setEmptyRoomsError('Service unavailable');
       }
-    } catch {}
+    } catch {
+      setEmptyRoomsError('Unable to connect');
+    }
     setEmptyRoomsLoading(false);
     setEmptyRoomsRefreshing(false);
   };
@@ -301,19 +309,25 @@ export default function Home() {
     let ignore = false;
 
     async function loadTasks() {
+      setTasksLoading(true);
+      setTasksError(null);
       try {
         const res = await fetch("/api/tasks");
         if (!res.ok || ignore) {
+          if (!ignore) setTasksError('Service unavailable');
           return;
         }
 
         const data = await res.json();
         if (!ignore) {
           setTasks(data);
+          setTasksLoading(false);
         }
       } catch (err) {
         if (!ignore) {
           console.error("Failed to fetch tasks from database", err);
+          setTasksError('Unable to connect');
+          setTasksLoading(false);
         }
       }
     }
@@ -1028,6 +1042,8 @@ export default function Home() {
             <div className="flex-1 min-h-0 h-full">
               <SprintBoard
                 tasks={tasks}
+                tasksLoading={tasksLoading}
+                tasksError={tasksError}
                 statuses={STATUSES}
                 darkMode={darkMode}
                 filterProperty={filterProperty}
@@ -1045,6 +1061,7 @@ export default function Home() {
               cachedData={emptyRoomsCache}
               initialLoading={emptyRoomsLoading}
               refreshing={emptyRoomsRefreshing}
+              fetchError={emptyRoomsError}
               onRefresh={fetchEmptyRoomsCached}
             />
           ) : activeView === "schedule" ? (
