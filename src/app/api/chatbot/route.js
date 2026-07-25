@@ -8,7 +8,6 @@ import {
   buildContext,
   getCapabilities,
   logAgentRun,
-  createSSEStream,
 } from '@/services/chat-stream';
 import { executeTool, getToolSchemasForLLM, getTool, isDangerousTool } from '@/services/tool-registry';
 import { createConfirmation } from '@/services/confirmations';
@@ -125,12 +124,9 @@ export async function POST(request) {
 // ── Streaming handler ─────────────────────────────────────────────────
 
 async function handleStreamingResponse(message, history, context, toolSchemas, user, conv, body) {
-  const stream = createSSEStream();
   let fullResult = null;
   let contentBuffer = '';
   let aborted = false;
-
-  const writer = stream.getWriter ? null : null;
 
   // We need to run the LLM and write to stream concurrently
   const responseStream = new ReadableStream({
@@ -145,7 +141,6 @@ async function handleStreamingResponse(message, history, context, toolSchemas, u
 
       (async () => {
         try {
-          const { getWriter } = await import('./stream');
           const result = await callLLMStream(message, history, context, toolSchemas, (chunk) => {
             if (aborted) return;
             if (chunk.type === 'chunk') {
