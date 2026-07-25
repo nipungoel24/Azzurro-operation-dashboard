@@ -9,7 +9,7 @@ import { z } from 'zod';
 
 const DEEPSEEK_API_KEY = process.env.DEEPSEEK_API_KEY || '';
 const DEEPSEEK_BASE_URL = 'https://api.deepseek.com/v1';
-const DEEPSEEK_MODEL = process.env.DEEPSEEK_MODEL || 'deepseek-v4-flash';
+const DEEPSEEK_MODEL = process.env.DEEPSEEK_MODEL || 'deepseek-chat';
 
 const ALLOWED_ACTIONS = [
   'respond', 'query_schedule', 'query_incomplete_tasks', 'query_overdue_tasks', 'query_empty_rooms',

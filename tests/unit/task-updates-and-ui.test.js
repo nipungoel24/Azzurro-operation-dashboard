@@ -72,13 +72,19 @@ describe('Task Updates Route Logic', () => {
     }
   });
 
-  describe('Schema has updates field', () => {
-    it('ScheduledTask model should include updates Json field', async () => {
+  describe('Task update persistence via AuditLog', () => {
+    it('updates are stored as AuditLog records not as DB column on ScheduledTask', async () => {
       const fs = await import('fs');
       const schemaPath = 'prisma/schema.prisma';
       const content = fs.readFileSync(schemaPath, 'utf-8');
-      expect(content).toContain('updates');
-      expect(content).toMatch(/updates\s+Json\?/);
+      const scheduledTaskBlock = content.split('model ScheduledTask')[1]?.split('model ')[0] || '';
+      expect(scheduledTaskBlock).not.toContain('updates');
+    });
+
+    it('AuditLog enrichment is available in audit service', async () => {
+      const fs = await import('fs');
+      const auditSource = fs.readFileSync('src/services/audit.js', 'utf-8');
+      expect(auditSource).toContain('enrichScheduledTasksWithUpdates');
     });
   });
 });
