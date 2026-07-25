@@ -1,78 +1,78 @@
 # Azzurro Operations Dashboard — Deployment Guide
 
-## VPS Details
-- **Provider:** Vultr
-- **IP:** 45.76.122.112
-- **User:** nipun
-- **OS:** Ubuntu (via SSH)
+## Database (NeonDB PostgreSQL)
+
+The application uses **NeonDB** as the exclusive database provider. No local, Vultr, or SQLite databases are supported.
+
+- `DATABASE_URL` must be a `postgresql://` connection string pointing to NeonDB.
+- `DIRECT_URL` must also point to NeonDB (for Prisma migrations).
+- Apply migrations with: `npx prisma migrate deploy`
+- Never run `prisma migrate reset` or `prisma db push --force-reset` against production.
 
 ## Pre-Deployment Checklist
-1. Ensure PostgreSQL is running on the VPS
-2. Copy `.env.example` to `.env` on the server and fill in all values
-3. Run database backup before migration
-4. Verify Node.js >= 18 is installed
+
+1. Set `DATABASE_URL` and `DIRECT_URL` to your NeonDB connection strings.
+2. Copy `.env.example` to `.env` and fill in all values.
+3. Verify Node.js >= 18 is installed.
 
 ## Environment Variables Required
 
 ```bash
-# Database (PostgreSQL for Vultr production)
-DATABASE_URL="postgresql://user:password@localhost:5432/azzurro_ops?schema=public"
+# Database — NeonDB PostgreSQL (required)
+DATABASE_URL=postgresql://USER:PASSWORD@NEON_POOLED_HOST/DATABASE?sslmode=require
+DIRECT_URL=postgresql://USER:PASSWORD@NEON_DIRECT_HOST/DATABASE?sslmode=require
 
-# NextAuth
-NEXTAUTH_SECRET="<generate-random-64-char-string>"
-NEXTAUTH_URL="http://45.76.122.112:3000"
+# NextAuth (required in production)
+NEXTAUTH_SECRET=<generate-random-64-char-string>
+NEXTAUTH_URL=http://localhost:3000
 
-# DeepSeek Chatbot
-DEEPSEEK_API_KEY="sk-..."
+# AI Provider
+DEEPSEEK_API_KEY=sk-...
 
 # Cloudbeds (5 properties)
-CB_KEY_DARLING="..."
-CB_KEY_CENTRAL="..."
-CB_KEY_SURRY="..."
-CB_KEY_POTTS="..."
-CB_KEY_PYRMONT="..."
+CB_KEY_DARLING=...
+CB_KEY_CENTRAL=...
+CB_KEY_SURRY=...
+CB_KEY_POTTS=...
+CB_KEY_PYRMONT=...
 
-# Optional - Property Secrets Encryption
-PROPERTY_SECRETS_ENCRYPTION_KEY="<generate-random-32-char-string>"
+# Optional — Property Secrets Encryption
+PROPERTY_SECRETS_ENCRYPTION_KEY=<generate-random-32-char-string>
 ```
 
 ## Deployment Commands
 
-### 1. Build Locally & Transfer
+### 1. Build
 
 ```bash
-# On local machine:
+npm ci
+npx prisma generate
 npm run build
-# The output is in .next/
-
-# Transfer to VPS:
-scp -r .next prisma package.json package-lock.json nipun@45.76.122.112:~/operation-dashboard/
 ```
 
-### 2. On VPS (Production Setup)
+### 2. Database Migration
 
 ```bash
-# Install production dependencies only
-cd ~/operation-dashboard
-npm ci --production
+npx prisma migrate deploy
+```
 
-# Run database migration
-npx prisma db push --schema=prisma/schema.postgresql.prisma
+### 3. Seed Default Data
 
-# Seed the default admin user
+```bash
 node prisma/seed.js
+```
 
-# Import property inventory
+### 4. Import Property Inventory
+
+```bash
 node scripts/import-inventory.js
 ```
 
-### 3. Start with PM2 (Recommended)
+### 5. Start with PM2
 
 ```bash
-# Install PM2 if not present
 npm install -g pm2
 
-# Create ecosystem file:
 cat > ecosystem.config.js << 'EOF'
 module.exports = {
   apps: [{
@@ -90,18 +90,17 @@ module.exports = {
 };
 EOF
 
-# Start
 pm2 start ecosystem.config.js
 pm2 save
-pm2 startup  # follow the prompted command to enable boot-start
+pm2 startup
 ```
 
-### 4. Nginx Reverse Proxy (Optional)
+### 6. Nginx Reverse Proxy
 
 ```nginx
 server {
     listen 80;
-    server_name operations.azzurrohotels.com 45.76.122.112;
+    server_name operations.azzurrohotels.com;
 
     location / {
         proxy_pass http://localhost:3000;
@@ -118,9 +117,7 @@ server {
 }
 ```
 
-### 5. Scheduler (Cron Jobs)
-
-Add to crontab (`crontab -e`):
+### 7. Scheduler (Cron Jobs)
 
 ```cron
 # Check overdue tasks every hour
@@ -133,32 +130,9 @@ Add to crontab (`crontab -e`):
 */30 0-12 * * * curl -X POST http://localhost:3000/api/empty-rooms/sync
 ```
 
-### 6. Start/Restart Commands
-
-```bash
-pm2 restart azzurro-ops-dashboard
-pm2 logs azzurro-ops-dashboard
-pm2 status
-pm2 stop azzurro-ops-dashboard
-```
-
 ## Rollback Procedure
 
-### If Database Migration Needs Rollback
-
-```bash
-# 1. Restore database from backup before migration
-psql $DATABASE_URL < backup_before_migration.sql
-
-# 2. Re-deploy previous version
-cd ~/operation-dashboard
-git checkout <previous-commit>
-npm ci
-npx prisma db push --schema=prisma/schema.postgresql.prisma
-pm2 restart azzurro-ops-dashboard
-```
-
-### If Application Rollback Needed
+### Application Rollback
 
 ```bash
 cd ~/operation-dashboard
@@ -168,19 +142,18 @@ npm run build
 pm2 restart azzurro-ops-dashboard
 ```
 
-### Revert Imported Inventory
+### Database Rollback
 
 ```bash
-# Find the import batch ID from AuditLog
-node -e "
-  const { PrismaClient } = require('@prisma/client');
-  // ... query BatchLog for last import
-"
+# Restore database from backup
+psql $DATABASE_URL < backup_before_migration.sql
 
-# Or revert via API:
-curl -X POST http://localhost:3000/api/revert \
-  -H 'Content-Type: application/json' \
-  -d '{"batchId": "<import-batch-id>"}'
+# Re-deploy previous version
+git checkout <previous-commit>
+npm ci
+npx prisma generate
+npx prisma migrate deploy
+pm2 restart azzurro-ops-dashboard
 ```
 
 ## Monitoring
@@ -188,5 +161,5 @@ curl -X POST http://localhost:3000/api/revert \
 ```bash
 pm2 monit              # Real-time CPU/memory
 pm2 logs --lines 100   # View logs
-curl http://localhost:3000/api/scheduled-tasks/summary  # Health check
+curl http://localhost:3000/api/health  # Health check
 ```

@@ -1,6 +1,29 @@
 # Agent Integration Contract — Azzurro Hotel Operations Dashboard
 
-This document defines the shared interface between all four development agents working on this project. Any deviation from this contract must be communicated and agreed upon.
+## Baseline
+
+- **Branch:** `integration/neon-only-baseline`
+- **Commit:** (see final report for exact hash)
+- **Canonical Prisma schema:** `prisma/schema.prisma` (PostgreSQL only)
+- **Database:** NeonDB PostgreSQL exclusively — no SQLite, no local DB, no Vultr DB
+
+## Absolute Prohibition
+
+**DO NOT access, inspect, connect to, or deploy to the Vultr VPS under any circumstances.**
+
+The application uses NeonDB PostgreSQL as the only database provider. Vultr application hosting references may remain in documentation but Vultr-hosted databases must not be restored or referenced.
+
+## Database Rules (Non-Negotiable)
+
+- `DATABASE_URL` must be `postgresql://` or `postgres://` pointing to NeonDB
+- `DIRECT_URL` must also point to NeonDB
+- No `file:` URLs
+- No `sqlite` provider
+- No conditional provider selection
+- Missing or invalid `DATABASE_URL` must fail fast with a clear error
+- Server endpoints validate `DATABASE_URL` at startup
+- Use `npx prisma migrate deploy` for production migrations
+- Never run `prisma migrate reset` or `prisma db push --force-reset` in production
 
 ---
 
@@ -244,4 +267,4 @@ if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 
 6. Do not bypass authentication in any endpoint.
 7. Do not bypass audit logging for any mutation.
 8. Cloudbeds is read-only.
-9. The application must continue to work on both Vercel and the Vultr VPS.
+9. The application must continue to work on both Vercel and Vultr VPS for application hosting. Database is NeonDB only.

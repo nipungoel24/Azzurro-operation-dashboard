@@ -41,7 +41,7 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 
-# database (local SQLite)
+# database
 dev.db
 dev.db-journal
 dev.db-shm

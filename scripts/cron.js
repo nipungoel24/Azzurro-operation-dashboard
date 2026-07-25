@@ -6,18 +6,17 @@ require('dotenv/config');
 const { PrismaClient } = require('@prisma/client');
 
 let adapter;
-const dbUrl = process.env.DATABASE_URL || 'file:./dev.db';
-const isPostgres = dbUrl.startsWith('postgresql://') || dbUrl.startsWith('postgres://');
+const dbUrl = process.env.DATABASE_URL;
 
-if (isPostgres) {
-  const { PrismaPg } = require('@prisma/adapter-pg');
-  const pg = require('pg');
-  const pool = new pg.Pool({ connectionString: dbUrl });
-  adapter = new PrismaPg(pool);
-} else {
-  const { PrismaBetterSqlite3 } = require('@prisma/adapter-better-sqlite3');
-  adapter = new PrismaBetterSqlite3({ url: dbUrl });
+if (!dbUrl || (!dbUrl.startsWith('postgresql://') && !dbUrl.startsWith('postgres://'))) {
+  console.error('[Cron] DATABASE_URL must be a valid PostgreSQL connection string.');
+  process.exit(1);
 }
+
+const { PrismaPg } = require('@prisma/adapter-pg');
+const pg = require('pg');
+const pool = new pg.Pool({ connectionString: dbUrl, ssl: { rejectUnauthorized: false } });
+adapter = new PrismaPg(pool);
 
 const prisma = new PrismaClient({ adapter });
 

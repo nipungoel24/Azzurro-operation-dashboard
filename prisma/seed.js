@@ -1,21 +1,22 @@
 const { PrismaClient } = require('@prisma/client');
 const bcrypt = require('bcryptjs');
 
-const dbUrl = process.env.DATABASE_URL || 'file:./dev.db';
-const isPg = dbUrl.startsWith('postgresql://') || dbUrl.startsWith('postgres://');
-const isSqlite = dbUrl.startsWith('file:');
+const dbUrl = process.env.DATABASE_URL;
+
+if (!dbUrl || (!dbUrl.startsWith('postgresql://') && !dbUrl.startsWith('postgres://'))) {
+  console.error('[Seed] DATABASE_URL must be a valid PostgreSQL connection string.');
+  process.exit(1);
+}
 
 let prisma;
 
-if (isPg) {
+try {
   const { PrismaPg } = require('@prisma/adapter-pg');
   const { Pool } = require('pg');
-  const pool = new Pool({ connectionString: dbUrl });
+  const pool = new Pool({ connectionString: dbUrl, ssl: { rejectUnauthorized: false } });
   prisma = new PrismaClient({ adapter: new PrismaPg(pool) });
-} else if (isSqlite) {
-  const { PrismaBetterSqlite3 } = require('@prisma/adapter-better-sqlite3');
-  prisma = new PrismaClient({ adapter: new PrismaBetterSqlite3({ url: dbUrl }) });
-} else {
+} catch (e) {
+  console.error('[Seed] PG adapter failed:', e.message);
   prisma = new PrismaClient();
 }
 

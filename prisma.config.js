@@ -2,13 +2,9 @@ try { require('dotenv/config'); } catch {}
 
 const { defineConfig } = require('prisma/config');
 
-const dbUrl = process.env.DATABASE_URL || 'file:./dev.db';
-const isPostgres = dbUrl.startsWith('postgresql://') || dbUrl.startsWith('postgres://');
-const isVercel = process.env.VERCEL === '1';
-
 module.exports = defineConfig({
-  schema: (isPostgres || isVercel) ? 'prisma/schema.postgresql.prisma' : 'prisma/schema.prisma',
+  schema: 'prisma/schema.prisma',
   datasource: {
-    url: dbUrl,
+    url: process.env.DATABASE_URL || '',
   },
 });
