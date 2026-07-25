@@ -253,18 +253,18 @@ export default function ChatbotPanel({ darkMode, onClose }) {
     : 'w-full text-left px-3.5 py-2.5 rounded-xl text-xs font-medium bg-slate-50 text-slate-600 hover:bg-slate-100 hover:text-slate-800 border border-slate-100 transition-all duration-150 cursor-pointer';
 
   const containerCls = isFullscreen
-    ? 'fixed inset-4 z-40 rounded-2xl shadow-2xl border flex flex-col overflow-hidden transition-all duration-300'
-    : `fixed bottom-20 right-6 rounded-2xl shadow-2xl border flex flex-col z-40 overflow-hidden transition-all duration-300 max-w-[calc(100vw-3rem)] w-full sm:w-[420px] h-[min(560px,calc(100vh-10rem))]`;
+    ? 'fixed inset-4 z-40 rounded-2xl border flex flex-col overflow-hidden transition-all duration-300 backdrop-blur-xl bg-[#0f1117]/90 shadow-2xl shadow-black/40'
+    : `fixed bottom-20 right-6 rounded-2xl border flex flex-col z-40 overflow-hidden transition-all duration-300 max-w-[calc(100vw-3rem)] w-full sm:w-[420px] h-[min(560px,calc(100vh-10rem))] backdrop-blur-xl bg-[#0f1117]/90 shadow-2xl shadow-black/40`;
 
   return (
-    <div className={`${containerCls} ${darkMode ? 'bg-[#1c1f26] border-white/[0.08]' : 'bg-white border-slate-200'}`}
+    <div className={`${containerCls} ${darkMode ? 'border-white/[0.06]' : 'border-slate-200/40 bg-white/85 backdrop-blur-xl'}`}
       onDragOver={e => e.preventDefault()} onDrop={handleDrop}>
 
       {/* Header */}
-      <div className={`flex items-center justify-between px-5 py-4 border-b shrink-0 ${darkMode ? 'border-white/[0.06]' : 'border-slate-100'}`}>
+      <div className={`flex items-center justify-between px-5 py-4 border-b shrink-0 ${darkMode ? 'border-white/[0.04] bg-white/[0.02]' : 'border-slate-200/40 bg-white/40'}`}>
         <div className="flex items-center gap-3">
-          <div className={`w-8 h-8 rounded-xl flex items-center justify-center ${darkMode ? 'bg-indigo-500/15' : 'bg-indigo-50'}`}>
-            <span className="material-symbols-outlined select-none text-lg text-indigo-500">smart_toy</span>
+          <div className={`w-8 h-8 rounded-xl flex items-center justify-center ${darkMode ? 'bg-indigo-500/20' : 'bg-indigo-50'}`}>
+            <span className="material-symbols-outlined select-none text-lg text-indigo-400">smart_toy</span>
           </div>
           <div>
             <p className={`text-[13px] font-semibold leading-tight ${darkMode ? 'text-slate-200' : 'text-slate-800'}`}>Assistant</p>
@@ -320,8 +320,8 @@ export default function ChatbotPanel({ darkMode, onClose }) {
                 <div className="max-w-[85%]">
                   <div className={`rounded-2xl px-4 py-2.5 text-[13px] leading-relaxed ${
                     msg.role === 'user'
-                      ? (darkMode ? 'bg-indigo-600 text-white rounded-br-lg' : 'bg-indigo-50 text-indigo-900 rounded-br-lg')
-                      : (darkMode ? 'bg-white/[0.04] text-slate-200 border border-white/[0.06] rounded-bl-lg' : 'bg-slate-50 text-slate-700 border border-slate-100 rounded-bl-lg')
+                      ? (darkMode ? 'bg-indigo-600/80 text-white rounded-br-lg backdrop-blur-sm' : 'bg-indigo-50 text-indigo-900 rounded-br-lg')
+                      : (darkMode ? 'bg-white/[0.06] text-slate-200 border border-white/[0.06] rounded-bl-lg backdrop-blur-sm' : 'bg-slate-100/60 text-slate-700 border border-slate-200/40 rounded-bl-lg')
                   } ${msg.truncated ? 'opacity-80' : ''}`}>
                     {msg.role === 'bot' ? <BotMessage msg={msg} darkMode={darkMode} /> : <p className="whitespace-pre-wrap">{msg.text}</p>}
                   </div>
@@ -354,7 +354,7 @@ export default function ChatbotPanel({ darkMode, onClose }) {
             <div className={`w-6 h-6 rounded-lg flex-shrink-0 flex items-center justify-center mr-2 mt-1.5 ${darkMode ? 'bg-indigo-500/15' : 'bg-indigo-100'}`}>
               <span className="material-symbols-outlined select-none text-xs text-indigo-400">smart_toy</span>
             </div>
-            <div className={`max-w-[85%] rounded-2xl rounded-bl-lg px-4 py-2.5 ${darkMode ? 'bg-white/[0.04] text-slate-200 border border-white/[0.06]' : 'bg-slate-50 text-slate-700 border border-slate-100'}`}>
+            <div className={`max-w-[85%] rounded-2xl rounded-bl-lg px-4 py-2.5 ${darkMode ? 'bg-white/[0.06] text-slate-200 border border-white/[0.06] backdrop-blur-sm' : 'bg-slate-100/60 text-slate-700 border border-slate-200/40'}`}>
               <MarkdownRenderer text={streamingMessage} darkMode={darkMode} />
             </div>
           </div>
@@ -378,7 +378,7 @@ export default function ChatbotPanel({ darkMode, onClose }) {
             <div className={`w-6 h-6 rounded-lg flex-shrink-0 flex items-center justify-center mr-2 mt-1.5 ${darkMode ? 'bg-indigo-500/15' : 'bg-indigo-100'}`}>
               <span className="material-symbols-outlined select-none text-xs text-indigo-400">smart_toy</span>
             </div>
-            <div className={`rounded-2xl rounded-bl-lg px-4 py-2.5 ${darkMode ? 'bg-white/[0.04] border border-white/[0.06]' : 'bg-slate-50 border border-slate-100'}`}>
+            <div className={`rounded-2xl rounded-bl-lg px-4 py-2.5 ${darkMode ? 'bg-white/[0.06] border border-white/[0.06] backdrop-blur-sm' : 'bg-slate-100/60 border border-slate-200/40'}`}>
               <div className="flex gap-1">
                 <span className={`w-1.5 h-1.5 rounded-full ${darkMode ? 'bg-slate-600' : 'bg-slate-300'}`} />
                 <span className={`w-1.5 h-1.5 rounded-full ${darkMode ? 'bg-slate-600' : 'bg-slate-300'}`} />
@@ -423,9 +423,9 @@ export default function ChatbotPanel({ darkMode, onClose }) {
       )}
 
       {/* Input */}
-      <div className={`p-4 border-t shrink-0 ${darkMode ? 'border-white/[0.06]' : 'border-slate-100'}`}>
+      <div className={`p-4 border-t shrink-0 ${darkMode ? 'border-white/[0.04] bg-white/[0.01]' : 'border-slate-200/40 bg-white/40'}`}>
         <div className="flex gap-2 items-end">
-          <button onClick={() => fileInputRef.current?.click()} className={`shrink-0 w-10 h-10 rounded-xl flex items-center justify-center transition-all duration-150 ${darkMode ? 'bg-white/[0.04] text-slate-500 hover:bg-white/[0.08] hover:text-slate-300 border border-white/[0.06]' : 'bg-slate-50 text-slate-400 hover:bg-slate-100 hover:text-slate-600 border border-slate-200'}`} title="Attach file">
+          <button onClick={() => fileInputRef.current?.click()} className={`shrink-0 w-10 h-10 rounded-xl flex items-center justify-center transition-all duration-150 ${darkMode ? 'bg-white/[0.06] text-slate-500 hover:bg-white/[0.10] hover:text-slate-300 border border-white/[0.06]' : 'bg-slate-100/60 text-slate-400 hover:bg-slate-200/60 hover:text-slate-600 border border-slate-200/60'}`} title="Attach file">
             <span className="material-symbols-outlined select-none text-lg">attach_file</span>
           </button>
           <input ref={fileInputRef} type="file" className="hidden" accept=".csv,.xls,.xlsx,.docx,.txt,.pdf" onChange={e => { if (e.target.files[0]) handleFileUpload(e.target.files[0]); e.target.value = ''; }} />
@@ -438,8 +438,8 @@ export default function ChatbotPanel({ darkMode, onClose }) {
             placeholder={loading ? 'Waiting for response...' : 'Message...'}
             className={`flex-1 rounded-xl px-4 py-2.5 text-[13px] outline-none transition-all duration-150 ${
               darkMode
-                ? 'bg-white/[0.04] text-slate-200 placeholder:text-slate-600 border border-white/[0.08] focus:border-indigo-500/40'
-                : 'bg-slate-50 text-slate-800 placeholder:text-slate-400 border border-slate-200 focus:border-indigo-300'
+                ? 'bg-white/[0.06] text-slate-200 placeholder:text-slate-600 border border-white/[0.08] focus:border-indigo-500/40'
+                : 'bg-slate-100/60 text-slate-800 placeholder:text-slate-400 border border-slate-200/60 focus:border-indigo-300'
             }`}
             disabled={loading}
           />

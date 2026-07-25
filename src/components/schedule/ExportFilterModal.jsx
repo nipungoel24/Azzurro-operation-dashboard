@@ -61,22 +61,26 @@ export default function ExportFilterModal({
       setDateMode(stored.dateMode || 'today');
       setStartDate(stored.startDate || sydneyTodayStr());
       setEndDate(stored.endDate || sydneyTodayStr());
-      setSelectedProperties(stored.propertyNames || []);
-      setSelectedCategories(stored.categories || []);
-      setSelectedStatuses(stored.statuses || []);
-      setSelectedShifts(stored.shifts || []);
+      setSelectedProperties(stored.propertyNames && stored.propertyNames.length > 0 ? stored.propertyNames : [...properties]);
+      setSelectedCategories(stored.categories && stored.categories.length > 0 ? stored.categories : dynamicCategories.map(c => c.key));
+      setSelectedStatuses(stored.statuses && stored.statuses.length > 0 ? stored.statuses : STATUSES.map(s => s.value));
+      setSelectedShifts(stored.shifts && stored.shifts.length > 0 ? stored.shifts : [...SHIFTS]);
       setAssigneeInput(stored.assignees?.[0] || '');
       setIncludeCompleted(stored.includeCompleted ?? true);
       setIncludeCancelled(stored.includeCancelled ?? true);
       setIncludeUndated(stored.includeUndated ?? false);
     } else {
+      setSelectedProperties([...properties]);
+      setSelectedCategories(dynamicCategories.map(c => c.key));
+      setSelectedStatuses(STATUSES.map(s => s.value));
+      setSelectedShifts([...SHIFTS]);
       if (selectedDay) {
         setDateMode('selected');
         setStartDate(selectedDay);
         setEndDate(selectedDay);
       }
     }
-  }, [open, selectedDay]);
+  }, [open, selectedDay, properties, dynamicCategories]);
 
   const currentFilter = useMemo(() => {
     const assignees = assigneeInput.trim() ? [assigneeInput.trim()] : [];
@@ -107,6 +111,17 @@ export default function ExportFilterModal({
     setter((prev) => (prev.includes(item) ? prev.filter((x) => x !== item) : [...prev, item]));
   };
 
+  const selectAll = (setter, allItems, currentList) => {
+    setter(allItems.filter(item => !currentList.includes(item)).length > 0 ? [...allItems] : []);
+  };
+
+  const clearAll = (setter) => {
+    setter([]);
+  };
+
+  const isAllSelected = (list, allItems) => allItems.length > 0 && list.length === allItems.length;
+  const isPartialSelected = (list, allItems) => list.length > 0 && list.length < allItems.length;
+
   const handleAction = (mode) => {
     const filter = { ...currentFilter };
     saveExportFilter(filter);
@@ -117,13 +132,13 @@ export default function ExportFilterModal({
   };
 
   const handleReset = () => {
-    setDateMode('today');
-    setStartDate(sydneyTodayStr());
-    setEndDate(sydneyTodayStr());
-    setSelectedProperties([]);
-    setSelectedCategories([]);
-    setSelectedStatuses([]);
-    setSelectedShifts([]);
+    setDateMode(selectedDay ? 'selected' : 'today');
+    setStartDate(selectedDay || sydneyTodayStr());
+    setEndDate(selectedDay || sydneyTodayStr());
+    setSelectedProperties([...properties]);
+    setSelectedCategories(dynamicCategories.map(c => c.key));
+    setSelectedStatuses(STATUSES.map(s => s.value));
+    setSelectedShifts([...SHIFTS]);
     setAssigneeInput('');
     setIncludeCompleted(true);
     setIncludeCancelled(true);
@@ -173,7 +188,16 @@ export default function ExportFilterModal({
 
           {/* Property Selection */}
           <div>
-            <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1.5 block">Properties</label>
+            <div className="flex items-center justify-between mb-1.5">
+              <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Properties</label>
+              <div className="flex items-center gap-2">
+                <button onClick={() => selectAll(setSelectedProperties, properties, selectedProperties)} className={`text-[10px] font-semibold transition-colors ${isAllSelected(selectedProperties, properties) ? 'text-indigo-400' : darkMode ? 'text-slate-500 hover:text-slate-300' : 'text-slate-400 hover:text-slate-600'}`}>
+                  {isAllSelected(selectedProperties, properties) ? 'All selected' : 'Select all'}
+                </button>
+                <span className={`text-[10px] ${darkMode ? 'text-slate-600' : 'text-slate-300'}`}>·</span>
+                <button onClick={() => clearAll(setSelectedProperties)} className={`text-[10px] font-semibold transition-colors ${darkMode ? 'text-slate-500 hover:text-slate-300' : 'text-slate-400 hover:text-slate-600'}`}>Clear all</button>
+              </div>
+            </div>
             <div className="flex flex-wrap gap-1.5">
               {properties.map((p) => (
                 <button
@@ -193,7 +217,16 @@ export default function ExportFilterModal({
 
           {/* Category Selection */}
           <div>
-            <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1.5 block">Categories</label>
+            <div className="flex items-center justify-between mb-1.5">
+              <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Categories</label>
+              <div className="flex items-center gap-2">
+                <button onClick={() => selectAll(setSelectedCategories, dynamicCategories.map(c => c.key), selectedCategories)} className={`text-[10px] font-semibold transition-colors ${isAllSelected(selectedCategories, dynamicCategories.map(c => c.key)) ? 'text-indigo-400' : darkMode ? 'text-slate-500 hover:text-slate-300' : 'text-slate-400 hover:text-slate-600'}`}>
+                  {isAllSelected(selectedCategories, dynamicCategories.map(c => c.key)) ? 'All selected' : 'Select all'}
+                </button>
+                <span className={`text-[10px] ${darkMode ? 'text-slate-600' : 'text-slate-300'}`}>·</span>
+                <button onClick={() => clearAll(setSelectedCategories)} className={`text-[10px] font-semibold transition-colors ${darkMode ? 'text-slate-500 hover:text-slate-300' : 'text-slate-400 hover:text-slate-600'}`}>Clear all</button>
+              </div>
+            </div>
             <div className="flex flex-wrap gap-1.5">
               {dynamicCategories.map((c) => (
                 <button
@@ -224,7 +257,16 @@ export default function ExportFilterModal({
             <div className="space-y-3 pl-1">
               {/* Status */}
               <div>
-                <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1.5 block">Status</label>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Status</label>
+                  <div className="flex items-center gap-2">
+                    <button onClick={() => selectAll(setSelectedStatuses, STATUSES.map(s => s.value), selectedStatuses)} className={`text-[10px] font-semibold transition-colors ${isAllSelected(selectedStatuses, STATUSES.map(s => s.value)) ? 'text-indigo-400' : darkMode ? 'text-slate-500 hover:text-slate-300' : 'text-slate-400 hover:text-slate-600'}`}>
+                      {isAllSelected(selectedStatuses, STATUSES.map(s => s.value)) ? 'All selected' : 'Select all'}
+                    </button>
+                    <span className={`text-[10px] ${darkMode ? 'text-slate-600' : 'text-slate-300'}`}>·</span>
+                    <button onClick={() => clearAll(setSelectedStatuses)} className={`text-[10px] font-semibold transition-colors ${darkMode ? 'text-slate-500 hover:text-slate-300' : 'text-slate-400 hover:text-slate-600'}`}>Clear all</button>
+                  </div>
+                </div>
                 <div className="flex flex-wrap gap-1.5">
                   {STATUSES.map((s) => (
                     <button
@@ -244,7 +286,16 @@ export default function ExportFilterModal({
 
               {/* Shift */}
               <div>
-                <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1.5 block">Shift</label>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Shift</label>
+                  <div className="flex items-center gap-2">
+                    <button onClick={() => selectAll(setSelectedShifts, SHIFTS, selectedShifts)} className={`text-[10px] font-semibold transition-colors ${isAllSelected(selectedShifts, SHIFTS) ? 'text-indigo-400' : darkMode ? 'text-slate-500 hover:text-slate-300' : 'text-slate-400 hover:text-slate-600'}`}>
+                      {isAllSelected(selectedShifts, SHIFTS) ? 'All selected' : 'Select all'}
+                    </button>
+                    <span className={`text-[10px] ${darkMode ? 'text-slate-600' : 'text-slate-300'}`}>·</span>
+                    <button onClick={() => clearAll(setSelectedShifts)} className={`text-[10px] font-semibold transition-colors ${darkMode ? 'text-slate-500 hover:text-slate-300' : 'text-slate-400 hover:text-slate-600'}`}>Clear all</button>
+                  </div>
+                </div>
                 <div className="flex flex-wrap gap-1.5">
                   {SHIFTS.map((s) => (
                     <button
@@ -299,11 +350,17 @@ export default function ExportFilterModal({
               {currentFilter.startDate && (
                 <p>Date: {currentFilter.startDate}{currentFilter.endDate && currentFilter.endDate !== currentFilter.startDate ? ` to ${currentFilter.endDate}` : ''}</p>
               )}
-              {currentFilter.propertyNames.length > 0 && (
-                <p>Properties: {currentFilter.propertyNames.join(', ')}</p>
-              )}
-              {currentFilter.categories.length > 0 && (
-                <p>Categories: {currentFilter.categories.join(', ')}</p>
+              <p>
+                Properties: {isAllSelected(selectedProperties, properties) ? 'All' : selectedProperties.length > 0 ? `${selectedProperties.length} selected` : 'None'}
+              </p>
+              <p>
+                Categories: {isAllSelected(selectedCategories, dynamicCategories.map(c => c.key)) ? 'All' : selectedCategories.length > 0 ? `${selectedCategories.length} selected` : 'None'}
+              </p>
+              {expanded && (
+                <>
+                  <p>Statuses: {isAllSelected(selectedStatuses, STATUSES.map(s => s.value)) ? 'All' : selectedStatuses.length > 0 ? selectedStatuses.map(s => STATUSES.find(st => st.value === s)?.label || s).join(', ') : 'None'}</p>
+                  <p>Shifts: {isAllSelected(selectedShifts, SHIFTS) ? 'All' : selectedShifts.length > 0 ? selectedShifts.join(', ') : 'None'}</p>
+                </>
               )}
               <p>Completed: {includeCompleted ? 'Included' : 'Excluded'} | Cancelled: {includeCancelled ? 'Included' : 'Excluded'}</p>
             </div>
