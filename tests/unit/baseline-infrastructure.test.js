@@ -1,5 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+// Use module-level dynamic import (avoids CJS require issues)
+const { validateDatabaseConfig, validateAuthConfig } = await import('@/lib/config');
+
 // ── DATABASE_URL validation ───────────────────────────────────────────
 
 describe('DATABASE_URL validation', () => {
@@ -12,37 +15,31 @@ describe('DATABASE_URL validation', () => {
 
   it('throws when DATABASE_URL is missing', () => {
     delete process.env.DATABASE_URL;
-    const { validateDatabaseConfig } = require('@/lib/config');
     expect(() => validateDatabaseConfig()).toThrow(/DATABASE_URL is required/);
   });
 
   it('throws when DATABASE_URL is a file: (SQLite) URL', () => {
     process.env.DATABASE_URL = 'file:./dev.db';
-    const { validateDatabaseConfig } = require('@/lib/config');
     expect(() => validateDatabaseConfig()).toThrow(/must be a PostgreSQL/);
   });
 
   it('throws when DATABASE_URL is an HTTP URL', () => {
     process.env.DATABASE_URL = 'http://localhost:5432';
-    const { validateDatabaseConfig } = require('@/lib/config');
     expect(() => validateDatabaseConfig()).toThrow(/must be a PostgreSQL/);
   });
 
   it('accepts a valid postgresql:// URL', () => {
     process.env.DATABASE_URL = 'postgresql://user:pass@host/db';
-    const { validateDatabaseConfig } = require('@/lib/config');
     expect(() => validateDatabaseConfig()).not.toThrow();
   });
 
   it('accepts a valid postgres:// URL', () => {
     process.env.DATABASE_URL = 'postgres://user:pass@host/db';
-    const { validateDatabaseConfig } = require('@/lib/config');
     expect(() => validateDatabaseConfig()).not.toThrow();
   });
 
   it('rejects empty string DATABASE_URL', () => {
     process.env.DATABASE_URL = '';
-    const { validateDatabaseConfig } = require('@/lib/config');
     expect(() => validateDatabaseConfig()).toThrow();
   });
 });
@@ -60,7 +57,6 @@ describe('NEXTAUTH_SECRET validation', () => {
   it('throws in production when NEXTAUTH_SECRET is missing', () => {
     process.env.NODE_ENV = 'production';
     delete process.env.NEXTAUTH_SECRET;
-    const { validateAuthConfig } = require('@/lib/config');
     expect(() => validateAuthConfig()).toThrow(/NEXTAUTH_SECRET is required in production/);
   });
 
@@ -68,14 +64,12 @@ describe('NEXTAUTH_SECRET validation', () => {
     process.env.NODE_ENV = 'development';
     delete process.env.NEXTAUTH_SECRET;
     const consoleWarn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const { validateAuthConfig } = require('@/lib/config');
     expect(() => validateAuthConfig()).not.toThrow();
     consoleWarn.mockRestore();
   });
 
   it('accepts when NEXTAUTH_SECRET is set', () => {
     process.env.NEXTAUTH_SECRET = 'a-very-secure-random-secret';
-    const { validateAuthConfig } = require('@/lib/config');
     expect(() => validateAuthConfig()).not.toThrow();
   });
 });

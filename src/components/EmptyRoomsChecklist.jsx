@@ -1,3 +1,4 @@
+// DEPRECATED: Integrated into EmptyRoomsLive.jsx as the "Checklist" mode. Kept for reference only.
 import React from "react";
 import { Icons } from "./Icons";
 
