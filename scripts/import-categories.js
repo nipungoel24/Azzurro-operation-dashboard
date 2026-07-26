@@ -1,8 +1,23 @@
 import { PrismaClient } from '@prisma/client';
+import { createRequire } from 'module';
 import { promises as fs } from 'fs';
 import path from 'path';
+import dotenv from 'dotenv';
 
-const prisma = new PrismaClient();
+dotenv.config();
+
+const _require = createRequire(import.meta.url);
+const pg = _require('pg');
+const { PrismaPg } = _require('@prisma/adapter-pg');
+
+const dbUrl = process.env.DATABASE_URL;
+if (!dbUrl || !(dbUrl.startsWith('postgresql://') || dbUrl.startsWith('postgres://'))) {
+  console.error('[import] FATAL: DATABASE_URL must be a valid PostgreSQL connection string.');
+  process.exit(1);
+}
+
+const pool = new pg.Pool({ connectionString: dbUrl, ssl: { rejectUnauthorized: false }, max: 3 });
+const prisma = new PrismaClient({ adapter: new PrismaPg(pool) });
 
 const DRY_RUN = process.argv.includes('--dry-run');
 const JSON_PATH = path.join(process.cwd(), 'data', 'categories.json');
@@ -94,4 +109,4 @@ main()
     console.error('Fatal import error:', err);
     process.exit(1);
   })
-  .finally(() => prisma.$disconnect());
+  .finally(async () => { await prisma.$disconnect(); await pool.end(); });
