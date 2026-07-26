@@ -267,7 +267,7 @@ export default function EmptyRoomsLive({ darkMode, cachedData, initialLoading, r
                     {prop.occupancy != null ? <span>Occupancy: {prop.occupancy.toFixed(1)}%</span> : <span className="text-amber-500">Occupancy: unknown</span>}
                   </div>
                   <div className="flex gap-3 text-[10px] text-slate-500 dark:text-slate-400 mt-1">
-                    <span>Fully empty rooms: {(prop.fullyEmptyRooms || []).filter(r => (r.roomCapacity != null ? r.emptyBedCount >= r.roomCapacity : (r.emptyBedCount === r.totalBeds || r.emptyBedCount === r.totalBeds))).length}</span>
+                    <span>Fully empty rooms: {(prop.fullyEmptyRooms || []).length}</span>
                     <span>Rooms with vacant beds: {(prop.roomsWithVacancies || []).length}</span>
                   </div>
                 </div>
@@ -297,7 +297,7 @@ export default function EmptyRoomsLive({ darkMode, cachedData, initialLoading, r
                             <p className="text-[10px] text-slate-400 mt-0.5">{room.roomTypeName}{hasCapacity && !isHotelRoom ? ` — ${effectiveTotal}-person room` : ''}</p>
                           </div>
                           <span className="text-[10px] px-1.5 py-0.5 rounded-full font-bold bg-emerald-500 text-white">
-                            {isHotelRoom ? 'Room available' : `${room.emptyBedCount} of ${effectiveTotal} free`}
+                            {isHotelRoom ? 'Room available' : hasCapacity ? `${room.emptyBedCount} of ${effectiveTotal} beds available` : `${room.emptyBedCount} bed${room.emptyBedCount !== 1 ? 's' : ''} available`}
                           </span>
                         </div>
                         {room.notes && (
@@ -357,7 +357,7 @@ export default function EmptyRoomsLive({ darkMode, cachedData, initialLoading, r
                       return (
                         <div key={i} className={`rounded-lg border px-2 py-1.5 text-center text-[10px] ${darkMode ? 'border-amber-500/20 bg-amber-500/5' : 'border-amber-200 bg-amber-50'}`}>
                           <span className="font-bold text-slate-700 dark:text-slate-300">{room.roomName}</span>
-                          <span className="ml-1 text-amber-500">{room.emptyBedCount} of {effectiveTotal} available</span>
+                          <span className="ml-1 text-amber-500">{hasCapacity ? `${room.emptyBedCount} of ${effectiveTotal} beds available` : `${room.emptyBedCount} bed${room.emptyBedCount !== 1 ? 's' : ''} available`}</span>
                         </div>
                       );
                     })}

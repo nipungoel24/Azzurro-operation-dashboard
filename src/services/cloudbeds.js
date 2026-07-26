@@ -483,7 +483,90 @@ function getRoomTypeName(roomTypeID, roomTypeCapacityMap) {
   return null;
 }
 
-function cbProcessProperty(p, dateStr) {
+async function buildLocalRoomCapacityMap() {
+  try {
+    const [allProperties, allRooms] = await Promise.all([
+      prisma.property.findMany({ where: { active: true }, select: { id: true, cloudbedsPropertyId: true } }),
+      prisma.room.findMany({ where: { active: true, bedCount: { not: null } }, select: { propertyId: true, cloudbedsRoomId: true, roomNumber: true, bedCount: true } }),
+    ]);
+
+    const propertyIdToCloudbedsId = new Map();
+    for (const prop of allProperties) {
+      if (prop.cloudbedsPropertyId) {
+        propertyIdToCloudbedsId.set(prop.id, prop.cloudbedsPropertyId);
+      }
+    }
+
+    const byCloudbedsRoomId = new Map();
+    const byPropAndRoomName = new Map();
+
+    for (const room of allRooms) {
+      const cbPropId = propertyIdToCloudbedsId.get(room.propertyId);
+      if (room.cloudbedsRoomId) {
+        byCloudbedsRoomId.set(String(room.cloudbedsRoomId).toLowerCase(), room.bedCount);
+      }
+      if (room.roomNumber && cbPropId) {
+        byPropAndRoomName.set(`${cbPropId}::${room.roomNumber.toLowerCase()}`, room.bedCount);
+      }
+    }
+
+    return { byCloudbedsRoomId, byPropAndRoomName };
+  } catch (err) {
+    console.warn('[Cloudbeds] Local room inventory lookup failed:', err.message);
+    return { byCloudbedsRoomId: new Map(), byPropAndRoomName: new Map() };
+  }
+}
+
+function parseCapacityFromRoomTypeName(roomTypeName) {
+  if (!roomTypeName) return null;
+  const name = String(roomTypeName).trim();
+
+  const bedMatch = name.match(/(\d+)\s*-?\s*bed/i);
+  if (bedMatch) {
+    const cap = parseInt(bedMatch[1], 10);
+    if (cap > 0) return cap;
+  }
+
+  const personMatch = name.match(/(\d+)\s*-?\s*person/i);
+  if (personMatch) {
+    const cap = parseInt(personMatch[1], 10);
+    if (cap > 0) return cap;
+  }
+
+  const shareMatch = name.match(/(\d+)\s*-?\s*share/i);
+  if (shareMatch) {
+    const cap = parseInt(shareMatch[1], 10);
+    if (cap > 0) return cap;
+  }
+
+  if (/\b(private|single|twin|double|queen|king|studio|suite)\b/i.test(name)) {
+    return 1;
+  }
+
+  return null;
+}
+
+function getLocalRoomCapacity(room, localRoomMap, cloudbedsPropId) {
+  if (!localRoomMap || !room) return null;
+
+  for (const bed of room.allBeds || []) {
+    if (bed.bedId) {
+      const key = String(bed.bedId).toLowerCase();
+      if (localRoomMap.byCloudbedsRoomId && localRoomMap.byCloudbedsRoomId.has(key)) {
+        return localRoomMap.byCloudbedsRoomId.get(key);
+      }
+    }
+  }
+
+  const key = `${cloudbedsPropId}::${(room.roomName || '').toLowerCase()}`;
+  if (localRoomMap.byPropAndRoomName && localRoomMap.byPropAndRoomName.has(key)) {
+    return localRoomMap.byPropAndRoomName.get(key);
+  }
+
+  return null;
+}
+
+async function cbProcessProperty(p, dateStr, localRoomMap = null) {
   const isHotelMode = p.propertyType === 'hotel';
   const warnings = [];
   const roomTypeCapacityMap = p.roomTypeCapacityMap || new Map();
@@ -586,9 +669,27 @@ function cbProcessProperty(p, dateStr) {
     const rtCapacity = getRoomTypeCapacity(room.roomTypeID, roomTypeCapacityMap);
     if (rtCapacity != null && rtCapacity > 0) {
       room.roomCapacity = rtCapacity;
+      room.capacitySource = 'physical_room';
     } else if (room.isHotelRoom) {
       room.roomCapacity = 1;
+      room.capacitySource = 'physical_room';
+    } else {
+      const localCapacity = getLocalRoomCapacity(room, localRoomMap, p.id);
+      if (localCapacity != null && localCapacity > 0) {
+        room.roomCapacity = localCapacity;
+        room.capacitySource = 'trusted_inventory';
+      } else {
+        const parsedCapacity = parseCapacityFromRoomTypeName(room.roomTypeName);
+        if (parsedCapacity != null) {
+          room.roomCapacity = parsedCapacity;
+          room.capacitySource = 'room_type_label';
+        } else {
+          room.capacitySource = 'unknown';
+        }
+      }
     }
+
+    room.suspect = room.roomCapacity != null && room.roomCapacity > 0 && room.emptyBedCount > room.roomCapacity;
   }
 
   const fullyEmptyRooms = [];
@@ -597,16 +698,17 @@ function cbProcessProperty(p, dateStr) {
   for (const [, room] of roomMap) {
     room.roomId = room.allBeds[0]?.bedId || null;
 
-    if (room.roomCapacity != null && room.roomCapacity > 0) {
+    const hasCapacity = room.roomCapacity != null && room.roomCapacity > 0;
+
+    if (hasCapacity) {
       if (room.emptyBedCount >= room.roomCapacity) {
         fullyEmptyRooms.push(room);
       } else if (room.emptyBedCount > 0) {
         roomsWithVacancies.push(room);
       }
     } else {
-      if (room.emptyBedCount === room.totalBeds) {
-        fullyEmptyRooms.push(room);
-      } else if (room.emptyBedCount > 0) {
+      room.suspect = true;
+      if (room.emptyBedCount > 0) {
         roomsWithVacancies.push(room);
       }
     }
@@ -688,7 +790,7 @@ function cbProcessProperty(p, dateStr) {
     roomTypeName: r.roomTypeName,
   }));
   for (const r of roomsWithVacancies) {
-    const capacityStr = r.roomCapacity != null ? ` (${r.emptyBedCount} of ${r.roomCapacity} free)` : ` (${r.emptyBedCount} free)`;
+    const capacityStr = r.roomCapacity != null ? ` (${r.emptyBedCount} of ${r.roomCapacity} available)` : ` (${r.emptyBedCount} bed(s) available)`;
     legacyEmptyRooms.push({
       roomName: `${r.roomName}${capacityStr}`,
       roomTypeName: r.roomTypeName,
@@ -729,11 +831,15 @@ function cbProcessProperty(p, dateStr) {
     roomTypeName: r.roomTypeName,
     roomTypeID: r.roomTypeID,
     roomCapacity: r.roomCapacity,
+    capacitySource: r.capacitySource || 'unknown',
     totalBeds: r.roomCapacity != null ? r.roomCapacity : r.totalBeds,
     emptyBedCount: r.emptyBedCount,
     occupiedBedCount: r.occupiedBedCount,
     emptyBeds: r.emptyBeds,
-    notes: r.roomCapacity != null && r.emptyBedCount > r.roomCapacity ? 'Bed availability details incomplete' : null,
+    suspect: r.suspect || false,
+    notes: r.suspect
+      ? `Bed availability may exceed verified room capacity (${r.emptyBedCount} empty vs ${r.roomCapacity} capacity)`
+      : (r.roomCapacity != null && r.emptyBedCount > r.roomCapacity ? 'Bed availability details incomplete' : null),
   });
 
   return {
@@ -775,6 +881,7 @@ function cbProcessProperty(p, dateStr) {
 
 export async function fetchOccupancyData(dateStr) {
   const results = [];
+  const localRoomMap = await buildLocalRoomCapacityMap();
   for (const prop of CB_PROPERTIES) {
     await new Promise(r => setTimeout(r, 400));
     try {
@@ -782,7 +889,7 @@ export async function fetchOccupancyData(dateStr) {
         cbFetchProperty(prop, dateStr),
         new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 60000)),
       ]);
-      const processed = cbProcessProperty(fetched, dateStr);
+      const processed = await cbProcessProperty(fetched, dateStr, localRoomMap);
       results.push(processed);
     } catch (err) {
       console.error(`[Cloudbeds] Error processing ${prop.name}:`, err.message);
