@@ -11,6 +11,19 @@ import { getCapabilities } from '@/services/chat-stream';
 
 const MAX_UPLOAD_SIZE = 10 * 1024 * 1024;
 
+let attachmentTableAvailable = null;
+
+async function isAttachmentPersistenceAvailable() {
+  if (attachmentTableAvailable !== null) return attachmentTableAvailable;
+  try {
+    await prisma.$queryRaw`SELECT 1 FROM "ChatAttachment" LIMIT 0`;
+    attachmentTableAvailable = true;
+  } catch {
+    attachmentTableAvailable = false;
+  }
+  return attachmentTableAvailable;
+}
+
 export async function POST(request) {
   try {
     const session = await getServerSession(authOptions);
@@ -42,39 +55,49 @@ export async function GET(request) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
+    const available = await isAttachmentPersistenceAvailable();
+    if (!available) {
+      return NextResponse.json({ error: 'Attachment persistence is not available. Database chat tables are not provisioned.' }, { status: 503 });
+    }
+
     const { searchParams } = new URL(request.url);
     const id = searchParams.get('id');
     const conversationId = searchParams.get('conversationId');
 
-    if (id) {
-      const attachment = await prisma.chatAttachment.findUnique({ where: { id } });
-      if (!attachment) return NextResponse.json({ error: 'Not found' }, { status: 404 });
+    try {
+      if (id) {
+        const attachment = await prisma.chatAttachment.findUnique({ where: { id } });
+        if (!attachment) return NextResponse.json({ error: 'Not found' }, { status: 404 });
 
-      const conv = await prisma.chatConversation.findUnique({
-        where: { id: attachment.conversationId },
-        select: { userEmail: true },
-      });
-      if (!conv || conv.userEmail !== session.user.email) {
-        return NextResponse.json({ error: 'Access denied' }, { status: 403 });
+        const conv = await prisma.chatConversation.findUnique({
+          where: { id: attachment.conversationId },
+          select: { userEmail: true },
+        });
+        if (!conv || conv.userEmail !== session.user.email) {
+          return NextResponse.json({ error: 'Access denied' }, { status: 403 });
+        }
+
+        return NextResponse.json({ attachment });
       }
 
-      return NextResponse.json({ attachment });
+      if (conversationId) {
+        const conv = await prisma.chatConversation.findFirst({
+          where: { id: conversationId, userEmail: session.user.email },
+        });
+        if (!conv) return NextResponse.json({ error: 'Not found' }, { status: 404 });
+
+        const attachments = await prisma.chatAttachment.findMany({
+          where: { conversationId },
+          orderBy: { createdAt: 'desc' },
+        });
+        return NextResponse.json({ attachments });
+      }
+
+      return NextResponse.json({ error: 'id or conversationId required' }, { status: 400 });
+    } catch {
+      attachmentTableAvailable = false;
+      return NextResponse.json({ error: 'Attachment persistence is not available.' }, { status: 503 });
     }
-
-    if (conversationId) {
-      const conv = await prisma.chatConversation.findFirst({
-        where: { id: conversationId, userEmail: session.user.email },
-      });
-      if (!conv) return NextResponse.json({ error: 'Not found' }, { status: 404 });
-
-      const attachments = await prisma.chatAttachment.findMany({
-        where: { conversationId },
-        orderBy: { createdAt: 'desc' },
-      });
-      return NextResponse.json({ attachments });
-    }
-
-    return NextResponse.json({ error: 'id or conversationId required' }, { status: 400 });
   } catch (err) {
     console.error('[attachments GET]', err.message);
     return NextResponse.json({ error: 'Server error' }, { status: 500 });
@@ -143,7 +166,7 @@ async function processUpload(buffer, originalName, mimeType, fileSize, conversat
     }
   } else {
     const newConv = await prisma.chatConversation.create({
-      data: { userEmail: user.email, userId: user.id || null, title: 'File upload' },
+      data: { userEmail: user.email, userId: user.id || null },
     });
     conversationId = newConv.id;
   }
@@ -151,40 +174,85 @@ async function processUpload(buffer, originalName, mimeType, fileSize, conversat
   const capabilities = getCapabilities();
   const result = await processAttachment(buffer, originalName, mimeType, fileSize, capabilities.hasVision);
 
-  const attachment = await prisma.chatAttachment.create({
-    data: {
-      conversationId,
-      fileName: sanitizedName,
-      originalName: originalName,
-      mimeType,
-      fileSize,
-      storageType: 'temp',
-      extractedText: result.success && !result.isImage ? JSON.stringify(cleanData(result)) : null,
-      extractedMeta: result.success ? JSON.stringify(extractMeta(result)) : null,
-      previewData: result.preview ? JSON.stringify(result.preview) : null,
-      status: result.success ? 'processed' : 'failed',
-      errorMessage: result.error || null,
-      expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
-    },
-  });
+  const available = await isAttachmentPersistenceAvailable();
+  if (!available) {
+    return NextResponse.json({
+      success: true,
+      attachment: {
+        id: null,
+        fileName: sanitizedName,
+        originalName,
+        mimeType,
+        fileSize,
+        type: result.type,
+        format: result.format,
+        status: 'temp_only',
+      },
+      preview: result.preview || null,
+      error: null,
+      isImage: result.isImage || false,
+      visionAvailable: capabilities.hasVision,
+      warning: 'File attachment persistence is unavailable (database chat tables not provisioned). Attachment data is not stored.',
+    });
+  }
 
-  return NextResponse.json({
-    success: result.success,
-    attachment: {
-      id: attachment.id,
-      fileName: sanitizedName,
-      originalName,
-      mimeType,
-      fileSize,
-      type: result.type,
-      format: result.format,
-      status: attachment.status,
-    },
-    preview: result.preview || null,
-    error: result.error || null,
-    isImage: result.isImage || false,
-    visionAvailable: capabilities.hasVision,
-  });
+  try {
+    const attachment = await prisma.chatAttachment.create({
+      data: {
+        conversationId,
+        fileName: sanitizedName,
+        originalName: originalName,
+        mimeType,
+        fileSize,
+        storageType: 'temp',
+        extractedText: result.success && !result.isImage ? JSON.stringify(cleanData(result)) : null,
+        extractedMeta: result.success ? JSON.stringify(extractMeta(result)) : null,
+        previewData: result.preview ? JSON.stringify(result.preview) : null,
+        status: result.success ? 'processed' : 'failed',
+        errorMessage: result.error || null,
+        expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
+      },
+    });
+
+    return NextResponse.json({
+      success: result.success,
+      attachment: {
+        id: attachment.id,
+        fileName: sanitizedName,
+        originalName,
+        mimeType,
+        fileSize,
+        type: result.type,
+        format: result.format,
+        status: attachment.status,
+      },
+      preview: result.preview || null,
+      error: result.error || null,
+      isImage: result.isImage || false,
+      visionAvailable: capabilities.hasVision,
+    });
+  } catch (err) {
+    attachmentTableAvailable = false;
+    console.error('[attachments] Failed to persist attachment:', err.message);
+    return NextResponse.json({
+      success: true,
+      attachment: {
+        id: null,
+        fileName: sanitizedName,
+        originalName,
+        mimeType,
+        fileSize,
+        type: result.type,
+        format: result.format,
+        status: 'temp_only',
+      },
+      preview: result.preview || null,
+      error: null,
+      isImage: result.isImage || false,
+      visionAvailable: capabilities.hasVision,
+      warning: 'File attachment persistence is unavailable. Attachment data is not stored.',
+    });
+  }
 }
 
 function cleanData(result) {

@@ -3,6 +3,19 @@ import { getServerSession } from 'next-auth';
 import { authOptions } from '../../auth/[...nextauth]/route';
 import { prisma } from '@/lib/prisma';
 
+let messageTableAvailable = null;
+
+async function isMessagePersistenceAvailable() {
+  if (messageTableAvailable !== null) return messageTableAvailable;
+  try {
+    await prisma.$queryRaw`SELECT 1 FROM "ChatMessage" LIMIT 0`;
+    messageTableAvailable = true;
+  } catch {
+    messageTableAvailable = false;
+  }
+  return messageTableAvailable;
+}
+
 export async function GET(request) {
   try {
     const session = await getServerSession(authOptions);
@@ -16,13 +29,22 @@ export async function GET(request) {
     if (id) {
       const conv = await prisma.chatConversation.findFirst({
         where: { id, userEmail: session.user.email },
-        include: {
-          chatMessages: { orderBy: { createdAt: 'asc' }, take: 50 },
-          chatAttachments: { orderBy: { createdAt: 'desc' } },
-        },
       });
       if (!conv) return NextResponse.json({ error: 'Not found' }, { status: 404 });
-      return NextResponse.json({ conversation: conv });
+
+      let messages = [];
+      if (await isMessagePersistenceAvailable()) {
+        try {
+          messages = await prisma.chatMessage.findMany({
+            where: { conversationId: conv.id },
+            orderBy: { createdAt: 'asc' },
+            take: 50,
+          });
+        } catch {
+          messageTableAvailable = false;
+        }
+      }
+      return NextResponse.json({ conversation: { ...conv, chatMessages: messages } });
     }
 
     const conversations = await prisma.chatConversation.findMany({
@@ -32,12 +54,11 @@ export async function GET(request) {
         id: true,
         createdAt: true,
         updatedAt: true,
-        _count: { select: { chatMessages: true } },
       },
       take: 50,
     });
 
-    return NextResponse.json({ conversations });
+    return NextResponse.json({ conversations, messagePersistenceAvailable: await isMessagePersistenceAvailable() });
   } catch (err) {
     console.error('[conversations GET]', err.message);
     return NextResponse.json({ error: 'Server error' }, { status: 500 });

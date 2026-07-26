@@ -7,6 +7,17 @@ const FORMAT_TIME = (ts) => {
   return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 };
 
+const FORMAT_DATE = (ts) => {
+  const d = new Date(ts);
+  const now = new Date();
+  const isToday = d.toDateString() === now.toDateString();
+  if (isToday) return FORMAT_TIME(ts);
+  const yesterday = new Date(now);
+  yesterday.setDate(yesterday.getDate() - 1);
+  if (d.toDateString() === yesterday.toDateString()) return 'Yesterday';
+  return d.toLocaleDateString([], { month: 'short', day: 'numeric' });
+};
+
 export default function ChatbotPanel({ darkMode, onClose }) {
   const [messages, setMessages] = useState([]);
   const [input, setInput] = useState('');
@@ -18,12 +29,84 @@ export default function ChatbotPanel({ darkMode, onClose }) {
   const [conversations, setConversations] = useState([]);
   const [activeConversationId, setActiveConversationId] = useState(null);
   const [attachment, setAttachment] = useState(null);
+  const [showHistory, setShowHistory] = useState(false);
+  const [messagePersistenceAvailable, setMessagePersistenceAvailable] = useState(false);
+  const [loadingHistory, setLoadingHistory] = useState(false);
   const scrollRef = useRef(null);
   const abortRef = useRef(null);
   const inputRef = useRef(null);
   const fileInputRef = useRef(null);
 
   useEffect(() => { if (scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight; }, [messages, streamingMessage]);
+
+  const loadConversations = useCallback(async () => {
+    try {
+      const res = await fetch('/api/chatbot/conversations');
+      if (!res.ok) return;
+      const data = await res.json();
+      setConversations(data.conversations || []);
+      setMessagePersistenceAvailable(!!data.messagePersistenceAvailable);
+    } catch { /* */ }
+  }, []);
+
+  const initialLoadRef = useRef(false);
+  useEffect(() => {
+    if (!initialLoadRef.current) {
+      initialLoadRef.current = true;
+      const fetchConversations = async () => {
+        try {
+          const res = await fetch('/api/chatbot/conversations');
+          if (!res.ok) return;
+          const data = await res.json();
+          setConversations(data.conversations || []);
+          setMessagePersistenceAvailable(!!data.messagePersistenceAvailable);
+        } catch { /* */ }
+      };
+      fetchConversations();
+    }
+  }, []);
+
+  const switchConversation = async (conv) => {
+    if (abortRef.current) { abortRef.current.abort(); abortRef.current = null; }
+    setMessages([]);
+    setPendingConfirmation(null);
+    setStreamingMessage('');
+    setToolStatus(null);
+    setAttachment(null);
+    setActiveConversationId(conv.id);
+    setShowHistory(false);
+    setLoading(false);
+
+    if (messagePersistenceAvailable) {
+      setLoadingHistory(true);
+      try {
+        const res = await fetch(`/api/chatbot/conversations?id=${conv.id}`);
+        if (res.ok) {
+          const data = await res.json();
+          const msgs = data.conversation?.chatMessages || [];
+          if (msgs.length > 0) {
+            setMessages(msgs.map(m => ({
+              id: m.id,
+              role: m.role === 'user' ? 'user' : 'bot',
+              text: m.content,
+              timestamp: m.createdAt ? new Date(m.createdAt).getTime() : Date.now(),
+              rawJson: m.rawJson,
+            })));
+          }
+        }
+      } catch { /* */ }
+      setLoadingHistory(false);
+    }
+  };
+
+  const deleteConversation = async (convId, e) => {
+    e.stopPropagation();
+    try {
+      await fetch(`/api/chatbot/conversations?id=${convId}`, { method: 'DELETE' });
+      setConversations(prev => prev.filter(c => c.id !== convId));
+      if (activeConversationId === convId) newChat();
+    } catch { /* */ }
+  };
 
   const addMessage = useCallback((role, text, extra = {}) => {
     setMessages(prev => [...prev, { role, text, id: Date.now(), timestamp: Date.now(), ...extra }]);
@@ -38,6 +121,8 @@ export default function ChatbotPanel({ darkMode, onClose }) {
     setAttachment(null);
     setActiveConversationId(null);
     setLoading(false);
+    setShowHistory(false);
+    loadConversations();
   };
 
   const handleSend = async (overrideText) => {
@@ -105,7 +190,10 @@ export default function ChatbotPanel({ darkMode, onClose }) {
                       toolCall: data.toolCall,
                     });
                   }
-                  if (data.conversationId) setActiveConversationId(data.conversationId);
+                  if (data.conversationId) {
+                    if (!activeConversationId) loadConversations();
+                    setActiveConversationId(data.conversationId);
+                  }
                 } else if (data.type === 'error') {
                   addMessage('bot', typeof data.error === 'string' ? data.error : (data.message || 'An error occurred.'));
                 }
@@ -120,10 +208,15 @@ export default function ChatbotPanel({ darkMode, onClose }) {
           addMessage('bot', data.message || 'This action requires confirmation.', { confirmable: true });
         } else if (data.error) {
           addMessage('bot', typeof data.error === 'string' ? data.error : (data.message || 'An error occurred.'));
+        } else if (data.blocked) {
+          addMessage('bot', data.message || 'This action is currently unavailable.');
         } else {
           addMessage('bot', data.message, { result: data.result, action: data.action });
         }
-        if (data.conversationId) setActiveConversationId(data.conversationId);
+        if (data.conversationId) {
+          if (!activeConversationId) loadConversations();
+          setActiveConversationId(data.conversationId);
+        }
       }
     } catch (err) {
       if (err.name === 'AbortError') {
@@ -136,6 +229,7 @@ export default function ChatbotPanel({ darkMode, onClose }) {
       setStreamingMessage('');
       setToolStatus(null);
       abortRef.current = null;
+      if (activeConversationId) loadConversations();
     }
   };
 
@@ -275,6 +369,9 @@ export default function ChatbotPanel({ darkMode, onClose }) {
           </div>
         </div>
         <div className="flex items-center gap-1">
+          <button onClick={() => { setShowHistory(!showHistory); if (!showHistory) loadConversations(); }} className={`w-7 h-7 rounded-lg flex items-center justify-center transition-colors ${darkMode ? 'hover:bg-white/10 text-slate-500' : 'hover:bg-slate-100 text-slate-400'}`} title="Chat history">
+            <span className="material-symbols-outlined select-none text-base">history</span>
+          </button>
           {messages.length > 0 && (
             <button onClick={newChat} className={`w-7 h-7 rounded-lg flex items-center justify-center transition-colors ${darkMode ? 'hover:bg-white/10 text-slate-500' : 'hover:bg-slate-100 text-slate-400'}`} title="New chat">
               <span className="material-symbols-outlined select-none text-base">add_comment</span>
@@ -288,6 +385,65 @@ export default function ChatbotPanel({ darkMode, onClose }) {
           </button>
         </div>
       </div>
+
+      {/* History Panel */}
+      {showHistory && (
+        <div className={`border-b shrink-0 ${darkMode ? 'border-white/[0.06] bg-white/[0.02]' : 'border-slate-200/40 bg-white/40'}`}>
+          <div className="px-4 py-3">
+            <div className="flex items-center justify-between mb-2.5">
+              <p className={`text-[11px] font-bold uppercase tracking-wide ${darkMode ? 'text-slate-400' : 'text-slate-500'}`}>Chat History</p>
+              <button onClick={() => setShowHistory(false)} className={`w-5 h-5 rounded flex items-center justify-center ${darkMode ? 'hover:bg-white/10 text-slate-500' : 'hover:bg-slate-100 text-slate-400'}`}>
+                <span className="material-symbols-outlined select-none text-sm">close</span>
+              </button>
+            </div>
+            {!messagePersistenceAvailable && (
+              <div className={`text-[10px] mb-2 px-2 py-1.5 rounded-lg ${darkMode ? 'bg-amber-500/[0.08] text-amber-400 border border-amber-500/10' : 'bg-amber-50 text-amber-600 border border-amber-100'}`}>
+                <span className="material-symbols-outlined select-none text-xs align-text-bottom">info</span> Message history persistence is unavailable. New conversations will be empty on reload.
+              </div>
+            )}
+            {conversations.length === 0 ? (
+              <p className={`text-[11px] ${darkMode ? 'text-slate-500' : 'text-slate-400'}`}>No saved conversations yet.</p>
+            ) : (
+              <div className="max-h-48 overflow-y-auto custom-scrollbar space-y-1">
+                {conversations.map(conv => (
+                  <div key={conv.id} onClick={() => switchConversation(conv)}
+                    className={`flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl cursor-pointer transition-all group ${
+                      activeConversationId === conv.id
+                        ? (darkMode ? 'bg-indigo-500/10 border border-indigo-500/20' : 'bg-indigo-50 border border-indigo-200')
+                        : (darkMode ? 'hover:bg-white/[0.04] border border-transparent' : 'hover:bg-slate-100 border border-transparent')
+                    }`}>
+                    <div className="flex-1 min-w-0">
+                      <p className={`text-[11px] font-medium truncate ${darkMode ? 'text-slate-300' : 'text-slate-700'}`}>
+                        Chat {conv.id.slice(-6)}
+                      </p>
+                      <p className={`text-[9px] ${darkMode ? 'text-slate-600' : 'text-slate-400'}`}>
+                        {FORMAT_DATE(conv.updatedAt || conv.createdAt)}
+                      </p>
+                    </div>
+                    <button onClick={(e) => deleteConversation(conv.id, e)}
+                      className={`w-5 h-5 rounded flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity ${darkMode ? 'hover:bg-white/10 text-slate-600 hover:text-red-400' : 'hover:bg-slate-200 text-slate-400 hover:text-red-500'}`} title="Delete conversation">
+                      <span className="material-symbols-outlined select-none text-sm">delete</span>
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+            <div className="flex gap-1.5 mt-2">
+              <button onClick={newChat} className={`flex-1 rounded-lg py-1.5 text-[10px] font-semibold transition-all cursor-pointer ${darkMode ? 'bg-indigo-500/15 text-indigo-400 hover:bg-indigo-500/25 border border-indigo-500/10' : 'bg-indigo-50 text-indigo-600 hover:bg-indigo-100 border border-indigo-100'}`}>
+                New chat
+              </button>
+              <button disabled title="Rename is not available — database chat persistence tables are not provisioned"
+                className={`flex-1 rounded-lg py-1.5 text-[10px] font-semibold transition-all cursor-not-allowed ${darkMode ? 'bg-white/[0.02] text-slate-600 border border-white/[0.04]' : 'bg-slate-50 text-slate-300 border border-slate-100'}`}>
+                Rename
+              </button>
+              <button disabled title="Archive is not available — database chat persistence tables are not provisioned"
+                className={`flex-1 rounded-lg py-1.5 text-[10px] font-semibold transition-all cursor-not-allowed ${darkMode ? 'bg-white/[0.02] text-slate-600 border border-white/[0.04]' : 'bg-slate-50 text-slate-300 border border-slate-100'}`}>
+                Archive
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Messages */}
       <div ref={scrollRef} className="flex-1 overflow-y-auto px-4 py-4 space-y-4 custom-scrollbar" onPaste={handlePaste}>

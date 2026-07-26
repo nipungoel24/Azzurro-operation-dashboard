@@ -3,6 +3,30 @@ import { prisma } from '../lib/prisma';
 const CONFIRMATION_TTL_MS = 5 * 60 * 1000; // 5 minutes
 const TOKEN_LENGTH = 48;
 
+let persistenceAvailable = true;
+let persistenceChecked = false;
+
+async function checkPersistence() {
+  if (persistenceChecked) return;
+  try {
+    await prisma.$queryRaw`SELECT 1 FROM "AgentConfirmation" LIMIT 0`;
+  } catch {
+    persistenceAvailable = false;
+  }
+  persistenceChecked = true;
+}
+
+/**
+ * Returns whether confirmation persistence is available.
+ * When the AgentConfirmation table does not exist, mutations cannot
+ * be safely confirmed — the system blocks them with a clear message
+ * instead of falling back to insecure in-memory flags.
+ */
+export async function isConfirmationPersistenceAvailable() {
+  await checkPersistence();
+  return persistenceAvailable;
+}
+
 function generateToken() {
   const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
   let token = '';
@@ -24,29 +48,45 @@ export async function createConfirmation({
   params,
   summary,
 }) {
-  const token = generateToken();
-  const expiresAt = new Date(Date.now() + CONFIRMATION_TTL_MS);
+  await checkPersistence();
+  if (!persistenceAvailable) {
+    return {
+      error: 'Confirmation persistence is not available. Mutations through the chatbot are disabled until database chat tables are provisioned.',
+      unavailable: true,
+    };
+  }
 
-  const record = await prisma.agentConfirmation.create({
-    data: {
-      conversationId,
-      userId: user.id || null,
-      userEmail: user.email,
-      token,
-      action,
-      params: JSON.stringify(params),
-      summary: summary || `Confirm execution of "${action}"`,
-      status: 'pending',
-      expiresAt,
-    },
-  });
+  try {
+    const token = generateToken();
+    const expiresAt = new Date(Date.now() + CONFIRMATION_TTL_MS);
 
-  return {
-    token: record.token,
-    id: record.id,
-    expiresAt: record.expiresAt.toISOString(),
-    summary: record.summary,
-  };
+    const record = await prisma.agentConfirmation.create({
+      data: {
+        conversationId,
+        userId: user.id || null,
+        userEmail: user.email,
+        token,
+        action,
+        params: JSON.stringify(params),
+        summary: summary || `Confirm execution of "${action}"`,
+        status: 'pending',
+        expiresAt,
+      },
+    });
+
+    return {
+      token: record.token,
+      id: record.id,
+      expiresAt: record.expiresAt.toISOString(),
+      summary: record.summary,
+    };
+  } catch (err) {
+    persistenceAvailable = false;
+    return {
+      error: 'Confirmation persistence is not available. Mutations through the chatbot are disabled until database chat tables are provisioned.',
+      unavailable: true,
+    };
+  }
 }
 
 /**
@@ -54,34 +94,43 @@ export async function createConfirmation({
  * The client only sends the token. All parameters are read from the stored record.
  */
 export async function validateConfirmation(token, user) {
-  const record = await prisma.agentConfirmation.findUnique({ where: { token } });
-
-  if (!record) {
-    return { valid: false, error: 'Confirmation not found', record: null };
+  await checkPersistence();
+  if (!persistenceAvailable) {
+    return { valid: false, error: 'Confirmation persistence is not available.', record: null };
   }
 
-  if (record.status === 'rejected') {
-    return { valid: false, error: 'Confirmation was already rejected', record };
-  }
+  try {
+    const record = await prisma.agentConfirmation.findUnique({ where: { token } });
 
-  if (record.status === 'executed') {
-    return { valid: false, error: 'This confirmation has already been used', record };
-  }
+    if (!record) {
+      return { valid: false, error: 'Confirmation not found', record: null };
+    }
 
-  if (record.status === 'expired' || new Date() > new Date(record.expiresAt)) {
-    // Mark as expired
-    await prisma.agentConfirmation.update({
-      where: { id: record.id },
-      data: { status: 'expired' },
-    }).catch(() => {});
-    return { valid: false, error: 'Confirmation has expired', record: { ...record, status: 'expired' } };
-  }
+    if (record.status === 'rejected') {
+      return { valid: false, error: 'Confirmation was already rejected', record };
+    }
 
-  if (record.userEmail !== user.email) {
-    return { valid: false, error: 'Confirmation belongs to a different user', record };
-  }
+    if (record.status === 'executed') {
+      return { valid: false, error: 'This confirmation has already been used', record };
+    }
 
-  return { valid: true, record };
+    if (record.status === 'expired' || new Date() > new Date(record.expiresAt)) {
+      await prisma.agentConfirmation.update({
+        where: { id: record.id },
+        data: { status: 'expired' },
+      }).catch(() => {});
+      return { valid: false, error: 'Confirmation has expired', record: { ...record, status: 'expired' } };
+    }
+
+    if (record.userEmail !== user.email) {
+      return { valid: false, error: 'Confirmation belongs to a different user', record };
+    }
+
+    return { valid: true, record };
+  } catch {
+    persistenceAvailable = false;
+    return { valid: false, error: 'Confirmation persistence is not available.', record: null };
+  }
 }
 
 /**
@@ -93,10 +142,14 @@ export async function approveConfirmation(token, user) {
     return validation;
   }
 
-  await prisma.agentConfirmation.update({
-    where: { id: validation.record.id },
-    data: { status: 'approved' },
-  });
+  try {
+    await prisma.agentConfirmation.update({
+      where: { id: validation.record.id },
+      data: { status: 'approved' },
+    });
+  } catch {
+    return { valid: false, error: 'Failed to update confirmation status.', record: validation.record };
+  }
 
   return { valid: true, record: { ...validation.record, status: 'approved' } };
 }
@@ -119,7 +172,6 @@ export async function executeConfirmation(token, user) {
 
   const { executeTool, getTool } = await import('./tool-registry');
 
-  // Re-check that the tool still exists
   const tool = getTool(record.action);
   if (!tool) {
     return { valid: false, error: `Tool "${record.action}" no longer exists`, record };
@@ -134,7 +186,6 @@ export async function executeConfirmation(token, user) {
 
   const result = await executeTool(record.action, params, user, record.summary);
 
-  // Mark as executed
   try {
     await prisma.agentConfirmation.update({
       where: { id: record.id },
@@ -160,10 +211,14 @@ export async function rejectConfirmation(token, user) {
     return validation;
   }
 
-  await prisma.agentConfirmation.update({
-    where: { id: validation.record.id },
-    data: { status: 'rejected' },
-  });
+  try {
+    await prisma.agentConfirmation.update({
+      where: { id: validation.record.id },
+      data: { status: 'rejected' },
+    });
+  } catch {
+    // Best-effort
+  }
 
   return { valid: true, rejected: true };
 }

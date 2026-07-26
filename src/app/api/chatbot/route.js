@@ -174,11 +174,19 @@ async function handleStreamingResponse(message, history, context, toolSchemas, u
                 action: result.tool, params: result.params || {},
                 summary: result.confirmSummary || `Execute ${result.tool}?`,
               });
-              const assistantContent = `${result.message || ''}\n\n*This action requires confirmation.*`;
-              await safeDb(() => prisma.chatMessage.create({
-                data: { conversationId: conv.id, role: 'assistant', content: assistantContent, rawJson: JSON.stringify(result) },
-              }));
-              send({ type: 'done', requiresConfirmation: true, confirmation: { token: confirmation.token, action: result.tool, summary: confirmation.summary }, message: assistantContent, conversationId: conv.id });
+              if (confirmation.unavailable) {
+                const blockMessage = `${result.message || ''}\n\n*Confirmation persistence is not available. Mutations through the chatbot are currently disabled.*`;
+                await safeDb(() => prisma.chatMessage.create({
+                  data: { conversationId: conv.id, role: 'assistant', content: blockMessage },
+                }));
+                send({ type: 'done', message: blockMessage, conversationId: conv.id });
+              } else {
+                const assistantContent = `${result.message || ''}\n\n*This action requires confirmation.*`;
+                await safeDb(() => prisma.chatMessage.create({
+                  data: { conversationId: conv.id, role: 'assistant', content: assistantContent, rawJson: JSON.stringify(result) },
+                }));
+                send({ type: 'done', requiresConfirmation: true, confirmation: { token: confirmation.token, action: result.tool, summary: confirmation.summary }, message: assistantContent, conversationId: conv.id });
+              }
             } else {
               const execResult = await executeTool(result.tool, result.params || {}, user, result.message);
               const assistantContent = result.message || execResult.message || 'Done.';
@@ -227,6 +235,14 @@ async function processAIResult(aiResult, conv, user) {
         action: aiResult.tool, params: aiResult.params || {},
         summary: aiResult.confirmSummary || `Execute ${aiResult.tool}?`,
       });
+      if (confirmation.unavailable) {
+        return NextResponse.json({
+          type: 'tool_call',
+          message: `${aiResult.message || ''}\n\n*Confirmation persistence is not available. Mutations through the chatbot are currently disabled.*`,
+          conversationId: conv.id,
+          blocked: true,
+        });
+      }
       const assistantContent = `${aiResult.message || ''}\n\n*This action requires confirmation.*`;
       return NextResponse.json({ type: 'tool_call', requiresConfirmation: true, confirmation: { token: confirmation.token, action: aiResult.tool, summary: confirmation.summary }, message: assistantContent, conversationId: conv.id });
     }
