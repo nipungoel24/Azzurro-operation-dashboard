@@ -171,6 +171,7 @@ export async function callLLM(message, history, context, toolSchemas) {
       messages,
       temperature: 0.3,
       max_tokens: 3000,
+      thinking: { type: 'disabled' },
     }),
   });
 
@@ -228,6 +229,7 @@ export async function callLLMStream(message, history, context, toolSchemas, onCh
       temperature: 0.3,
       max_tokens: 3000,
       stream: true,
+      thinking: { type: 'disabled' },
     }),
   });
 

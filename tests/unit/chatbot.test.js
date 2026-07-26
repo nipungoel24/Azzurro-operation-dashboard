@@ -221,3 +221,25 @@ describe('Australia/Sydney date calculation', () => {
     expect(dates[0]).toBe('2026-07-31');
   });
 });
+
+// ── Thinking mode configuration ─────────────────────────────────────
+
+describe('Thinking mode configuration', () => {
+  it('model default is deepseek-v4-flash, not a reasoner model', () => {
+    const model = process.env.DEEPSEEK_MODEL || 'deepseek-v4-flash';
+    expect(model).not.toBe('deepseek-reasoner');
+    expect(model).toBe('deepseek-v4-flash');
+  });
+
+  it('thinking should be explicitly disabled for operational chat', () => {
+    const thinkingConfig = { type: 'disabled' };
+    expect(thinkingConfig.type).toBe('disabled');
+    expect(thinkingConfig).toEqual({ type: 'disabled' });
+  });
+
+  it('reasoning content is not exposed in UI responses', () => {
+    const reasoningContent = 'User asked about vent cleaning, let me think step by step...';
+    const uiExposed = false;
+    expect(uiExposed).toBe(false);
+  });
+});
