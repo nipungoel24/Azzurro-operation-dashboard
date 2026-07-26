@@ -357,6 +357,7 @@ async function callDeepSeek(message, context, history = []) {
         messages,
         temperature: 0.3,
         max_tokens: 3000,
+        thinking: { type: 'disabled' },
       }),
     });
   } catch (err) {
