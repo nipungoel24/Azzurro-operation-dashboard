@@ -10,16 +10,26 @@ const DEFAULT_ICONS = ['shower', 'air', 'cleaning_services', 'dark_mode', 'engin
 export default function CategoryEditor({ darkMode, open, onClose, onCategoriesChanged }) {
   const [categories, setCategories] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [serviceUnavailable, setServiceUnavailable] = useState(false);
   const [editing, setEditing] = useState(null);
   const [form, setForm] = useState({ key: '', label: '', icon: 'build' });
   const [adding, setAdding] = useState(false);
 
   const fetchCategories = async () => {
+    setLoading(true);
+    setServiceUnavailable(false);
     try {
       const res = await fetch('/api/categories');
+      if (res.status === 503) {
+        setServiceUnavailable(true);
+        setLoading(false);
+        return;
+      }
       const data = await res.json();
       if (Array.isArray(data)) setCategories(data);
-    } catch {}
+    } catch {
+      setServiceUnavailable(true);
+    }
     setLoading(false);
   };
 
@@ -93,6 +103,19 @@ export default function CategoryEditor({ darkMode, open, onClose, onCategoriesCh
         </div>
 
         <div className="space-y-2 mb-4">
+          {loading && (
+            <p className={`text-xs py-6 text-center ${darkMode ? 'text-slate-500' : 'text-slate-400'}`}>Loading categories...</p>
+          )}
+          {!loading && serviceUnavailable && (
+            <div className={`rounded-xl border p-4 text-center ${darkMode ? 'border-amber-500/20 bg-amber-500/5' : 'border-amber-200 bg-amber-50'}`}>
+              <p className="text-sm font-bold text-amber-500 mb-1">Category Storage Unavailable</p>
+              <p className="text-xs text-amber-400">Category storage has not been initialized. Please contact an administrator or run the category import.</p>
+              <button onClick={fetchCategories} className="mt-3 rounded-lg bg-amber-500/10 px-3 py-1.5 text-[10px] font-bold text-amber-400 hover:bg-amber-500/20">Retry</button>
+            </div>
+          )}
+          {!loading && !serviceUnavailable && categories.length === 0 && (
+            <p className={`text-xs py-6 text-center ${darkMode ? 'text-slate-500' : 'text-slate-400'}`}>No categories configured. Add one below.</p>
+          )}
           {categories.map(cat => (
             <div key={cat.key} className={`flex items-center gap-3 rounded-xl border p-3 ${darkMode ? 'border-white/10 bg-white/[0.03]' : 'border-slate-200 bg-slate-50'}`}>
               <span className="material-symbols-outlined text-lg text-slate-400 select-none">{cat.icon || 'build'}</span>

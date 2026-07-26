@@ -10,21 +10,6 @@ import ErrorCard from './ErrorCard';
 import { sydneyToday, sydneyTodayStr, MONTHS } from '../utils/scheduleDateUtils';
 import { generateCopyText, downloadCSV, downloadDocx } from '../utils/scheduleExportUtils';
 
-const DEFAULT_CATEGORIES = [
-  { key: 'bathroom_deep_clean', label: 'Bathroom Deep Clean' },
-  { key: 'vent_cleaning', label: 'Vent Cleaning' },
-  { key: 'general_cleaning', label: 'General Cleaning' },
-  { key: 'night_shift', label: 'Night Shift' },
-  { key: 'overnight_maintenance', label: 'Overnight Maintenance' },
-  { key: 'cockroach_spraying', label: 'Cockroach Spraying' },
-  { key: 'ac_check', label: 'AC Check' },
-  { key: 'hardware_check', label: 'Hardware Check' },
-  { key: 'supplies', label: 'Supplies' },
-  { key: 'bed_frame_check', label: 'Bed Frame Check' },
-  { key: 'curtain_rod_check', label: 'Curtain Rod Check' },
-  { key: 'other', label: 'Other' },
-];
-
 const STATUSES = [
   { value: '', label: 'All Statuses' },
   { value: 'scheduled', label: 'Scheduled' },
@@ -51,7 +36,8 @@ export default function ScheduleView({ darkMode, scheduleExportRef, assignTrigge
   const [updateModal, setUpdateModal] = useState(null);
   const [updateText, setUpdateText] = useState('');
   const [updatingTask, setUpdatingTask] = useState(false);
-  const [dynamicCategories, setDynamicCategories] = useState(DEFAULT_CATEGORIES);
+  const [dynamicCategories, setDynamicCategories] = useState([]);
+  const [categoriesUnavailable, setCategoriesUnavailable] = useState(false);
   const [showCategoryEditor, setShowCategoryEditor] = useState(false);
   const [newCategoryLabel, setNewCategoryLabel] = useState('');
   const [editingCatKey, setEditingCatKey] = useState(null);
@@ -100,9 +86,12 @@ export default function ScheduleView({ darkMode, scheduleExportRef, assignTrigge
 
   useEffect(() => {
     fetch('/api/categories')
-      .then((r) => r.json())
-      .then((data) => { if (Array.isArray(data) && data.length) setDynamicCategories(data); })
-      .catch(() => {});
+      .then(async (r) => {
+        if (r.status === 503) { setCategoriesUnavailable(true); return; }
+        const data = await r.json();
+        if (Array.isArray(data)) setDynamicCategories(data);
+      })
+      .catch(() => { setCategoriesUnavailable(true); });
   }, []);
 
   useEffect(() => {
@@ -386,7 +375,7 @@ export default function ScheduleView({ darkMode, scheduleExportRef, assignTrigge
 
   const categoryGroups = useMemo(() => {
     const groups = {};
-    const categories = dynamicCategories.length > 0 ? dynamicCategories : DEFAULT_CATEGORIES;
+    const categories = dynamicCategories;
     categories.forEach((c) => { groups[c.key] = { ...c, tasks: [] }; });
     groups['__uncategorized__'] = { key: '__uncategorized__', label: 'Uncategorized', icon: 'label', tasks: [] };
 

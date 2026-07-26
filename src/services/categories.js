@@ -1,72 +1,21 @@
 import { prisma } from '../lib/prisma';
 import { createAuditLog, SOURCES } from './audit';
-import { promises as fs } from 'fs';
-import path from 'path';
-import os from 'os';
 
 const SLUG_MAX_LENGTH = 64;
 
-// ── JSON fallback (used when TaskCategory table does not exist yet) ──
-
-const isVercel = !!process.env.VERCEL || process.env.NODE_ENV === 'production';
-const CATEGORIES_PATH = isVercel
-  ? path.join(os.tmpdir(), 'azzurro-categories.json')
-  : path.join(process.cwd(), 'data', 'categories.json');
-
-const JSON_DEFAULTS = [
-  { key: 'bathroom_deep_clean', label: 'Bathroom Deep Clean', icon: 'shower', sortOrder: 10 },
-  { key: 'vent_cleaning', label: 'Vent Cleaning', icon: 'air', sortOrder: 20 },
-  { key: 'general_cleaning', label: 'General Cleaning', icon: 'cleaning_services', sortOrder: 30 },
-  { key: 'night_shift', label: 'Night Shift', icon: 'dark_mode', sortOrder: 40 },
-  { key: 'overnight_maintenance', label: 'Overnight Maintenance', icon: 'engineering', sortOrder: 45 },
-  { key: 'cockroach_spraying', label: 'Cockroach Spraying', icon: 'pest_control', sortOrder: 50 },
-  { key: 'ac_check', label: 'AC Check', icon: 'ac_unit', sortOrder: 60 },
-  { key: 'hardware_check', label: 'Hardware Check', icon: 'build', sortOrder: 70 },
-  { key: 'supplies', label: 'Supplies', icon: 'inventory_2', sortOrder: 80 },
-  { key: 'bed_frame_check', label: 'Bed Frame Check', icon: 'bed', sortOrder: 90 },
-  { key: 'curtain_rod_check', label: 'Curtain Rod Check', icon: 'curtains', sortOrder: 100 },
-  { key: 'other', label: 'Other', icon: 'more_horiz', sortOrder: 999 },
-];
-
-async function ensureDir() {
-  const dir = path.dirname(CATEGORIES_PATH);
-  await fs.mkdir(dir, { recursive: true });
-}
-
-async function readJsonCategories() {
-  await ensureDir();
-  try {
-    const raw = await fs.readFile(CATEGORIES_PATH, 'utf-8');
-    const data = JSON.parse(raw);
-    if (Array.isArray(data) && data.length > 0) return data;
-  } catch {}
-  return JSON_DEFAULTS;
-}
-
-async function writeJsonCategories(categories) {
-  try {
-    await ensureDir();
-    await fs.writeFile(CATEGORIES_PATH, JSON.stringify(categories, null, 2), 'utf-8');
-  } catch {
-    // Vercel serverless may not persist writes
+export class StorageUnavailableError extends Error {
+  constructor(message = 'Category storage has not been initialized.') {
+    super(message);
+    this.name = 'StorageUnavailableError';
+    this.code = 'CATEGORY_STORAGE_UNAVAILABLE';
   }
 }
 
-// ── Neon detection ────────────────────────────────────────────────────
-
-let _neonAvailable = null;
-async function isNeonAvailable() {
-  if (_neonAvailable !== null) return _neonAvailable;
-  try {
-    await Promise.race([
-      prisma.taskCategory.count(),
-      new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 5000)),
-    ]);
-    _neonAvailable = true;
-  } catch {
-    _neonAvailable = false;
-  }
-  return _neonAvailable;
+function isStorageError(err) {
+  if (err instanceof StorageUnavailableError) return true;
+  if (err?.code && ['P2021', 'P1001', 'P1002'].includes(err.code)) return true;
+  if (err?.message && /(does not exist|Can.t reach database|Connection.*refused|timeout)/i.test(err.message)) return true;
+  return false;
 }
 
 function normalizeSlug(name) {
@@ -90,60 +39,34 @@ function toResponse(record) {
   };
 }
 
-async function seedFromJson() {
-  const jsonCats = await readJsonCategories();
-  for (const cat of jsonCats) {
-    const slug = (cat.key || '').trim();
-    if (!slug) continue;
-    const existing = await prisma.taskCategory.findUnique({ where: { slug } });
-    if (existing) continue;
-    await prisma.taskCategory.create({
-      data: {
-        slug,
-        name: cat.label || cat.key,
-        icon: cat.icon || 'build',
-        sortOrder: cat.sortOrder || 0,
-        isActive: true,
-      },
-    });
-  }
-}
-
 export async function getCategories({ includeArchived = false } = {}) {
-  if (await isNeonAvailable()) {
+  try {
     const where = includeArchived ? {} : { archivedAt: null };
     const records = await prisma.taskCategory.findMany({
       where,
       orderBy: { sortOrder: 'asc' },
     });
-    if (records.length > 0) return records.map(toResponse);
-    // Table exists but empty — seed from JSON
-    await seedFromJson();
-    const seeded = await prisma.taskCategory.findMany({
-      where,
-      orderBy: { sortOrder: 'asc' },
-    });
-    return seeded.map(toResponse);
+    return records.map(toResponse);
+  } catch (err) {
+    if (isStorageError(err)) throw new StorageUnavailableError();
+    throw err;
   }
-  // Fallback to JSON
-  const cats = await readJsonCategories();
-  return cats.map(c => ({ ...c, isActive: c.isActive !== false, key: c.key, label: c.label }));
 }
 
 export async function getCategoryBySlug(slug) {
-  if (await isNeonAvailable()) {
+  try {
     const record = await prisma.taskCategory.findUnique({ where: { slug } });
     return record ? toResponse(record) : null;
+  } catch (err) {
+    if (isStorageError(err)) throw new StorageUnavailableError();
+    throw err;
   }
-  const cats = await readJsonCategories();
-  const found = cats.find(c => c.key === slug);
-  return found ? { ...found, isActive: true } : null;
 }
 
 export async function addCategory({ key, label, icon = 'build', color, description }, actor) {
   const slug = (key || normalizeSlug(label)).substring(0, SLUG_MAX_LENGTH);
 
-  if (await isNeonAvailable()) {
+  try {
     const existing = await prisma.taskCategory.findUnique({ where: { slug } });
     if (existing) {
       if (existing.archivedAt) {
@@ -186,20 +109,14 @@ export async function addCategory({ key, label, icon = 'build', color, descripti
       });
     }
     return toResponse(record);
+  } catch (err) {
+    if (isStorageError(err)) throw new StorageUnavailableError();
+    throw err;
   }
-
-  // JSON fallback
-  const cats = await readJsonCategories();
-  if (cats.find(c => c.key === slug)) throw new Error(`Category "${slug}" already exists`);
-  const maxOrder = cats.reduce((max, c) => Math.max(max, c.sortOrder || 0), 0);
-  const newCat = { key: slug, label, icon: icon || 'build', sortOrder: maxOrder + 1 };
-  cats.push(newCat);
-  await writeJsonCategories(cats);
-  return { ...newCat, isActive: true };
 }
 
 export async function updateCategory(key, updates, actor) {
-  if (await isNeonAvailable()) {
+  try {
     const record = await prisma.taskCategory.findUnique({ where: { slug: key } });
     if (!record) throw new Error(`Category "${key}" not found`);
 
@@ -223,19 +140,14 @@ export async function updateCategory(key, updates, actor) {
       });
     }
     return toResponse(updated);
+  } catch (err) {
+    if (isStorageError(err)) throw new StorageUnavailableError();
+    throw err;
   }
-
-  // JSON fallback
-  const cats = await readJsonCategories();
-  const idx = cats.findIndex(c => c.key === key);
-  if (idx === -1) throw new Error(`Category "${key}" not found`);
-  cats[idx] = { ...cats[idx], ...updates, key };
-  await writeJsonCategories(cats);
-  return { ...cats[idx], isActive: true };
 }
 
 export async function archiveCategory(key, actor) {
-  if (await isNeonAvailable()) {
+  try {
     const record = await prisma.taskCategory.findUnique({ where: { slug: key } });
     if (!record) throw new Error(`Category "${key}" not found`);
     const updated = await prisma.taskCategory.update({
@@ -251,13 +163,14 @@ export async function archiveCategory(key, actor) {
       });
     }
     return toResponse(updated);
+  } catch (err) {
+    if (isStorageError(err)) throw new StorageUnavailableError();
+    throw err;
   }
-  // JSON fallback: soft-delete by removing from active list
-  return updateCategory(key, { isActive: false, archivedAt: new Date() }, actor);
 }
 
 export async function restoreCategory(key, actor) {
-  if (await isNeonAvailable()) {
+  try {
     const record = await prisma.taskCategory.findUnique({ where: { slug: key } });
     if (!record) throw new Error(`Category "${key}" not found`);
     const updated = await prisma.taskCategory.update({
@@ -272,12 +185,14 @@ export async function restoreCategory(key, actor) {
       });
     }
     return toResponse(updated);
+  } catch (err) {
+    if (isStorageError(err)) throw new StorageUnavailableError();
+    throw err;
   }
-  return updateCategory(key, { isActive: true, archivedAt: null }, actor);
 }
 
 export async function deleteCategory(key, actor) {
-  if (await isNeonAvailable()) {
+  try {
     const record = await prisma.taskCategory.findUnique({ where: { slug: key } });
     if (!record) throw new Error(`Category "${key}" not found`);
     const refCount = await prisma.scheduledTask.count({ where: { category: key } });
@@ -294,11 +209,8 @@ export async function deleteCategory(key, actor) {
       });
     }
     return { success: true };
+  } catch (err) {
+    if (isStorageError(err)) throw new StorageUnavailableError();
+    throw err;
   }
-
-  // JSON fallback
-  const cats = await readJsonCategories();
-  const filtered = cats.filter(c => c.key !== key);
-  await writeJsonCategories(filtered);
-  return { success: true };
 }
