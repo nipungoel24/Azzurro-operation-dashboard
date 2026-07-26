@@ -6,14 +6,32 @@ import {
   callLLM,
   callLLMStream,
   buildContext,
-  getCapabilities,
-  logAgentRun,
 } from '@/services/chat-stream';
-import { executeTool, getToolSchemasForLLM, getTool, isDangerousTool } from '@/services/tool-registry';
+import { executeTool, getToolSchemasForLLM, getTool } from '@/services/tool-registry';
 import { createConfirmation } from '@/services/confirmations';
 import { getUserRole } from '@/services/permissions';
 
 const MAX_MESSAGE_LENGTH = 10000;
+
+async function safeDb(fn) {
+  try { return await fn(); } catch { return null; }
+}
+
+async function logAgentRunSafe(conversationId, user, status, details) {
+  try {
+    const { createAuditLog } = await import('@/services/audit');
+    await createAuditLog({
+      entityType: 'agent_run',
+      entityId: conversationId,
+      action: 'CHATBOT_RUN',
+      changedByEmail: user.email,
+      changedByName: user.name || user.email,
+      source: 'chatbot',
+      summary: `Agent run: ${status}`,
+      newData: JSON.stringify(details),
+    });
+  } catch { /* audit is best-effort */ }
+}
 
 export async function POST(request) {
   try {
@@ -40,12 +58,10 @@ export async function POST(request) {
       id: session.user.id,
     };
 
-    // Handle secure confirmation execution
     if (body.confirmToken) {
       return handleConfirmationExecution(body.confirmToken, user);
     }
 
-    // Find or create conversation
     let conv;
     if (conversationId) {
       conv = await prisma.chatConversation.findUnique({ where: { id: conversationId } });
@@ -53,80 +69,64 @@ export async function POST(request) {
         return NextResponse.json({ error: 'Conversation not found' }, { status: 404 });
       }
     } else {
-      const firstLine = message.slice(0, 80).replace(/\n/g, ' ').trim();
       conv = await prisma.chatConversation.create({
         data: {
           userEmail: user.email,
           userId: user.id || null,
-          title: firstLine || 'New chat',
         },
       });
     }
 
-    // Build context
     const context = await buildContext(user);
-
-    // Get tool schemas for the LLM
     const toolSchemas = getToolSchemasForLLM();
 
-    // Reconstruct history from DB
+    // Reconstruct history from DB (best-effort)
     const dbHistory = history || [];
     if (!history && conversationId) {
-      const msgs = await prisma.chatMessage.findMany({
-        where: { conversationId: conv.id },
-        orderBy: { createdAt: 'asc' },
-        take: 30,
+      await safeDb(async () => {
+        const msgs = await prisma.chatMessage.findMany({
+          where: { conversationId: conv.id },
+          orderBy: { createdAt: 'asc' },
+          take: 30,
+        });
+        for (const m of msgs) {
+          dbHistory.push({ role: m.role, content: m.content });
+        }
       });
-      for (const m of msgs) {
-        dbHistory.push({ role: m.role, content: m.content });
-      }
     }
 
-    // Save user message
-    await prisma.chatMessage.create({
-      data: {
-        conversationId: conv.id,
-        role: 'user',
-        content: message,
-      },
-    });
+    await safeDb(() => prisma.chatMessage.create({
+      data: { conversationId: conv.id, role: 'user', content: message },
+    }));
 
-    // Streaming mode
     if (stream) {
-      return handleStreamingResponse(message, dbHistory, context, toolSchemas, user, conv, body);
+      return handleStreamingResponse(message, dbHistory, context, toolSchemas, user, conv);
     }
 
-    // Non-streaming mode
+    // Non-streaming
     let aiResult;
     try {
       aiResult = await callLLM(message, dbHistory, context, toolSchemas);
     } catch (err) {
-      const errMsg = err.message?.slice(0, 100) || '';
-      const status = err.status || 500;
-      console.error('[Chatbot] LLM error:', status, errMsg);
+      const errMsg = err.message?.slice(0, 150) || '';
+      const status = err.status || err.statusCode || 500;
+      const providerCode = err.providerCode?.slice(0, 100) || '';
+      console.error('[Chatbot] LLM error status:', status, 'msg:', errMsg, 'providerCode:', providerCode);
 
       const safeMessage = classifyAPIError(status, errMsg);
-
-      await prisma.chatMessage.create({
-        data: {
-          conversationId: conv.id,
-          role: 'assistant',
-          content: safeMessage,
-          errorMessage: errMsg,
-        },
-      });
-      await prisma.chatConversation.update({ where: { id: conv.id }, data: { updatedAt: new Date() } });
+      await safeDb(() => prisma.chatMessage.create({
+        data: { conversationId: conv.id, role: 'assistant', content: safeMessage, errorMessage: errMsg },
+      }));
       return NextResponse.json({ error: safeMessage, conversationId: conv.id });
     }
 
-    return processAIResult(aiResult, conv, user, body);
+    return processAIResult(aiResult, conv, user);
   } catch (err) {
-    const errMsg = err.message?.slice(0, 100) || '';
+    const errMsg = err.message?.slice(0, 200) || '';
     const status = err.status || 500;
-    console.error('[chatbot route]', status, errMsg);
-
+    console.error('[chatbot route] status:', status, 'name:', err.constructor?.name);
     const safeMessage = classifyAPIError(status, errMsg);
-    return NextResponse.json({ error: safeMessage, classification: safeMessage }, { status });
+    return NextResponse.json({ error: safeMessage, conversationId: conv?.id || null }, { status });
   }
 }
 
@@ -137,17 +137,12 @@ function classifyAPIError(status, errMsg) {
   if (status === 429) return 'The assistant is receiving too many requests. Please try again shortly.';
   if (status === 400 || status === 422) return 'The assistant could not process that request. Please try rephrasing it.';
   if (status === 500 || status === 503) return 'The AI provider is temporarily unavailable. Please try again shortly.';
-  return 'Server error';
+  return 'An unexpected error occurred. Please try again.';
 }
 
-// ── Streaming handler ─────────────────────────────────────────────────
-
-async function handleStreamingResponse(message, history, context, toolSchemas, user, conv, body) {
-  let fullResult = null;
-  let contentBuffer = '';
+async function handleStreamingResponse(message, history, context, toolSchemas, user, conv) {
   let aborted = false;
 
-  // We need to run the LLM and write to stream concurrently
   const responseStream = new ReadableStream({
     start(controller) {
       const send = (data) => {
@@ -159,6 +154,7 @@ async function handleStreamingResponse(message, history, context, toolSchemas, u
       };
 
       (async () => {
+        let contentBuffer = '';
         try {
           const result = await callLLMStream(message, history, context, toolSchemas, (chunk) => {
             if (aborted) return;
@@ -170,236 +166,89 @@ async function handleStreamingResponse(message, history, context, toolSchemas, u
             }
           });
 
-          fullResult = result;
-
-          // Process the result
           if (result.type === 'tool_call') {
             const tool = getTool(result.tool);
             if (tool && tool.dangerous) {
               const confirmation = await createConfirmation({
-                conversationId: conv.id,
-                user,
-                action: result.tool,
-                params: result.params || {},
+                conversationId: conv.id, user,
+                action: result.tool, params: result.params || {},
                 summary: result.confirmSummary || `Execute ${result.tool}?`,
               });
-
-              const assistantContent = `${result.message || ''}\n\n*This action requires confirmation. A confirmation card will appear.*`;
-              await prisma.chatMessage.create({
-                data: {
-                  conversationId: conv.id,
-                  role: 'assistant',
-                  content: assistantContent,
-                  rawJson: JSON.stringify(result),
-                },
-              });
-
-              await prisma.chatConversation.update({ where: { id: conv.id }, data: { updatedAt: new Date() } });
-
-              send({
-                type: 'done',
-                requiresConfirmation: true,
-                confirmation: { token: confirmation.token, action: result.tool, summary: confirmation.summary },
-                message: assistantContent,
-                conversationId: conv.id,
-              });
+              const assistantContent = `${result.message || ''}\n\n*This action requires confirmation.*`;
+              await safeDb(() => prisma.chatMessage.create({
+                data: { conversationId: conv.id, role: 'assistant', content: assistantContent, rawJson: JSON.stringify(result) },
+              }));
+              send({ type: 'done', requiresConfirmation: true, confirmation: { token: confirmation.token, action: result.tool, summary: confirmation.summary }, message: assistantContent, conversationId: conv.id });
             } else {
-              // Execute non-dangerous tool
               const execResult = await executeTool(result.tool, result.params || {}, user, result.message);
               const assistantContent = result.message || execResult.message || 'Done.';
-
-              await prisma.chatMessage.create({
-                data: {
-                  conversationId: conv.id,
-                  role: 'assistant',
-                  content: assistantContent,
-                  rawJson: JSON.stringify({ tool: result.tool, params: result.params, execResult }),
-                },
-              });
-
-              await prisma.chatConversation.update({ where: { id: conv.id }, data: { updatedAt: new Date() } });
-
-              send({
-                type: 'done',
-                message: assistantContent,
-                result: execResult.result || null,
-                toolCall: { tool: result.tool, params: result.params },
-                conversationId: conv.id,
-              });
+              await safeDb(() => prisma.chatMessage.create({
+                data: { conversationId: conv.id, role: 'assistant', content: assistantContent, rawJson: JSON.stringify({ tool: result.tool, params: result.params, execResult }) },
+              }));
+              send({ type: 'done', message: assistantContent, result: execResult.result || null, toolCall: { tool: result.tool, params: result.params }, conversationId: conv.id });
             }
           } else {
             const assistantContent = result.message || contentBuffer || 'I received your message.';
-
-            await prisma.chatMessage.create({
-              data: {
-                conversationId: conv.id,
-                role: 'assistant',
-                content: assistantContent,
-                rawJson: JSON.stringify(result),
-              },
-            });
-
-            await prisma.chatConversation.update({ where: { id: conv.id }, data: { updatedAt: new Date() } });
-
-            send({
-              type: 'done',
-              message: assistantContent,
-              data: result.data || null,
-              conversationId: conv.id,
-            });
+            await safeDb(() => prisma.chatMessage.create({
+              data: { conversationId: conv.id, role: 'assistant', content: assistantContent, rawJson: JSON.stringify(result) },
+            }));
+            send({ type: 'done', message: assistantContent, data: result.data || null, conversationId: conv.id });
           }
 
-          await logAgentRun(conv.id, user, 'completed', { streaming: true });
+          await logAgentRunSafe(conv.id, user, 'completed', { streaming: true });
         } catch (err) {
-          const errMsg = err.message?.slice(0, 100) || '';
+          const errMsg = err.message?.slice(0, 150) || '';
           const status = err.status || 500;
           console.error('[Stream] Error:', status, errMsg);
           const safeMessage = classifyAPIError(status, errMsg);
           send({ type: 'error', error: safeMessage });
-          close();
         }
         close();
       })();
     },
-    cancel() {
-      aborted = true;
-    },
+    cancel() { aborted = true; },
   });
 
-  // Update conversation timestamp
-  await prisma.chatConversation.update({ where: { id: conv.id }, data: { updatedAt: new Date() } });
-
   return new Response(responseStream, {
-    headers: {
-      'Content-Type': 'text/event-stream',
-      'Cache-Control': 'no-cache, no-transform',
-      'Connection': 'keep-alive',
-    },
+    headers: { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache, no-transform', 'Connection': 'keep-alive' },
   });
 }
 
-// ── Non-streaming AI result processor ─────────────────────────────────
-
-async function processAIResult(aiResult, conv, user, body) {
+async function processAIResult(aiResult, conv, user) {
   if (aiResult.type === 'tool_call') {
     const tool = getTool(aiResult.tool);
-
     if (!tool) {
-      const content = `Unknown tool requested: ${aiResult.tool}`;
-      await prisma.chatMessage.create({
-        data: { conversationId: conv.id, role: 'assistant', content, errorMessage: 'Unknown tool' },
-      });
-      await prisma.chatConversation.update({ where: { id: conv.id }, data: { updatedAt: new Date() } });
-      return NextResponse.json({ error: 'Unknown tool requested', conversationId: conv.id });
+      return NextResponse.json({ error: 'Unknown tool requested' });
     }
 
     if (tool.dangerous || aiResult.requiresConfirmation) {
       const confirmation = await createConfirmation({
-        conversationId: conv.id,
-        user: {
-          email: user.email,
-          name: user.name,
-          id: user.id,
-          role: user.role,
-        },
-        action: aiResult.tool,
-        params: aiResult.params || {},
+        conversationId: conv.id, user,
+        action: aiResult.tool, params: aiResult.params || {},
         summary: aiResult.confirmSummary || `Execute ${aiResult.tool}?`,
       });
-
       const assistantContent = `${aiResult.message || ''}\n\n*This action requires confirmation.*`;
-
-      await prisma.chatMessage.create({
-        data: {
-          conversationId: conv.id,
-          role: 'assistant',
-          content: assistantContent,
-          rawJson: JSON.stringify(aiResult),
-        },
-      });
-
-      await prisma.chatConversation.update({ where: { id: conv.id }, data: { updatedAt: new Date() } });
-
-      return NextResponse.json({
-        type: 'tool_call',
-        requiresConfirmation: true,
-        confirmation: {
-          token: confirmation.token,
-          action: aiResult.tool,
-          summary: confirmation.summary,
-        },
-        message: assistantContent,
-        conversationId: conv.id,
-      });
+      return NextResponse.json({ type: 'tool_call', requiresConfirmation: true, confirmation: { token: confirmation.token, action: aiResult.tool, summary: confirmation.summary }, message: assistantContent, conversationId: conv.id });
     }
 
-    // Execute directly
     const execResult = await executeTool(aiResult.tool, aiResult.params || {}, user, aiResult.message);
     const assistantContent = aiResult.message || execResult.message || 'Done.';
 
-    await prisma.chatMessage.create({
-      data: {
-        conversationId: conv.id,
-        role: 'assistant',
-        content: assistantContent,
-        rawJson: JSON.stringify({ tool: aiResult.tool, params: aiResult.params, result: execResult }),
-      },
-    });
-
-    await prisma.chatConversation.update({ where: { id: conv.id }, data: { updatedAt: new Date() } });
-    await logAgentRun(conv.id, user, 'completed', { tool: aiResult.tool });
-
-    return NextResponse.json({
-      type: 'tool_call',
-      message: assistantContent,
-      result: execResult.result || null,
-      toolCall: { tool: aiResult.tool, params: aiResult.params },
-      conversationId: conv.id,
-    });
+    return NextResponse.json({ type: 'tool_call', message: assistantContent, result: execResult.result || null, toolCall: { tool: aiResult.tool, params: aiResult.params }, conversationId: conv.id });
   }
 
-  // Plain respond
   const assistantContent = aiResult.message || 'I can help you with hotel operations. What would you like to know?';
-
-  await prisma.chatMessage.create({
-    data: {
-      conversationId: conv.id,
-      role: 'assistant',
-      content: assistantContent,
-      rawJson: JSON.stringify(aiResult),
-    },
-  });
-
-  await prisma.chatConversation.update({ where: { id: conv.id }, data: { updatedAt: new Date() } });
-  await logAgentRun(conv.id, user, 'completed', { respond: true });
-
-  return NextResponse.json({
-    type: 'respond',
-    message: assistantContent,
-    data: aiResult.data || null,
-    conversationId: conv.id,
-  });
+  return NextResponse.json({ type: 'respond', message: assistantContent, data: aiResult.data || null, conversationId: conv.id });
 }
-
-// ── Secure confirmation execution ─────────────────────────────────────
 
 async function handleConfirmationExecution(token, user) {
   const { executeConfirmation } = await import('@/services/confirmations');
   const result = await executeConfirmation(token, user);
-
   if (!result.valid) {
     return NextResponse.json({ error: result.error }, { status: 403 });
   }
-
-  await logAgentRun(result.record?.conversationId || 'unknown', user, 'confirmation_executed', {
-    action: result.record?.action,
-  });
-
-  return NextResponse.json({
-    type: 'confirmation_executed',
-    message: result.result?.message || 'Action completed.',
-    result: result.result?.result || null,
-  });
+  await logAgentRunSafe(result.record?.conversationId || 'unknown', user, 'confirmation_executed', { action: result.record?.action });
+  return NextResponse.json({ type: 'confirmation_executed', message: result.result?.message || 'Action completed.', result: result.result?.result || null });
 }
 
 export const dynamic = 'force-dynamic';

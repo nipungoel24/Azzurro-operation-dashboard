@@ -1,6 +1,6 @@
 import { createAuditLog, SOURCES } from './audit';
 
-const DEEPSEEK_API_KEY = process.env.DEEPSEEK_API_KEY || '';
+const DEEPSEEK_API_KEY = (process.env.DEEPSEEK_API_KEY || '').replace(/^["']|["']$/g, '');
 const DEEPSEEK_BASE_URL = 'https://api.deepseek.com/v1';
 const DEEPSEEK_MODEL = process.env.DEEPSEEK_MODEL?.trim() || 'deepseek-v4-flash';
 
@@ -177,7 +177,8 @@ export async function callLLM(message, history, context, toolSchemas) {
 
   if (!response.ok) {
     let errorText = '';
-    try { errorText = (await response.json()).error?.message || ''; } catch { errorText = await response.text(); }
+    try { errorText = (await response.json()).error?.message || ''; } catch { errorText = await response.text().then(t => t.slice(0, 300)); }
+    console.error('[chat-stream] LLM error:', response.status, errorText?.slice(0, 100));
     const error = new Error(`API error (${response.status}): ${errorText}`);
     error.status = response.status;
     error.providerCode = errorText;
@@ -187,10 +188,21 @@ export async function callLLM(message, history, context, toolSchemas) {
   const data = await response.json();
   const content = data.choices?.[0]?.message?.content || '';
 
+  // Robust JSON extraction — handles markdown code fences and leading text
+  let extracted;
   try {
-    const jsonMatch = content.match(/\{[\s\S]*\}/);
-    if (jsonMatch) return JSON.parse(jsonMatch[0]);
+    // Try extracting from markdown code fence first
+    const fenceMatch = content.match(/```(?:json)?\s*(\{[\s\S]*?\})\s*```/);
+    if (fenceMatch) {
+      extracted = JSON.parse(fenceMatch[1]);
+    } else {
+      // Greedy match from first { to last }
+      const jsonMatch = content.match(/\{[\s\S]*\}/);
+      if (jsonMatch) extracted = JSON.parse(jsonMatch[0]);
+    }
   } catch { /* fall through */ }
+
+  if (extracted) return extracted;
 
   return { type: 'respond', message: content };
 }
@@ -291,11 +303,16 @@ export async function callLLMStream(message, history, context, toolSchemas, onCh
     throw err;
   }
 
-  // Parse the full response
+  // Parse the full response — robust extraction
   let parsed;
   try {
-    const jsonMatch = fullContent.match(/\{[\s\S]*\}/);
-    if (jsonMatch) parsed = JSON.parse(jsonMatch[0]);
+    const fenceMatch = fullContent.match(/```(?:json)?\s*(\{[\s\S]*?\})\s*```/);
+    if (fenceMatch) {
+      parsed = JSON.parse(fenceMatch[1]);
+    } else {
+      const jsonMatch = fullContent.match(/\{[\s\S]*\}/);
+      if (jsonMatch) parsed = JSON.parse(jsonMatch[0]);
+    }
   } catch { /* fall through */ }
 
   if (!parsed) parsed = { type: 'respond', message: fullContent };

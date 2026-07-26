@@ -41,7 +41,9 @@ const PERMISSIONS = {
 
 export function getUserRole(user) {
   if (!user) return 'viewer';
-  return user.role || 'viewer';
+  const role = user.role || 'viewer';
+  if (role === 'administrator') return 'admin';
+  return role;
 }
 
 export function hasPermission(user, permission) {

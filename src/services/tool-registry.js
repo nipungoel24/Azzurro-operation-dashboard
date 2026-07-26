@@ -89,7 +89,7 @@ registerTool({
   permission: 'tasks:read',
   dangerous: false,
   async handler(user, params) {
-    const { prisma } = await import('../lib/prisma');
+    const { prisma } = await import('@/lib/prisma');
     const where = {};
     if (params.name) where.name = { contains: params.name };
     const properties = await prisma.property.findMany({ where, orderBy: { name: 'asc' } });
@@ -107,7 +107,7 @@ registerTool({
   permission: 'rooms:read',
   dangerous: false,
   async handler(user, params) {
-    const { prisma } = await import('../lib/prisma');
+    const { prisma } = await import('@/lib/prisma');
     const where = {};
     if (params.propertyCode) where.propertyCode = params.propertyCode;
     if (params.verificationStatus) where.verificationStatus = params.verificationStatus;
@@ -126,7 +126,7 @@ registerTool({
   permission: 'bathrooms:read',
   dangerous: false,
   async handler(user, params) {
-    const { prisma } = await import('../lib/prisma');
+    const { prisma } = await import('@/lib/prisma');
     const where = { type: 'bathroom' };
     if (params.propertyCode) where.propertyCode = params.propertyCode;
     if (params.bathroomType) where.bathroomType = params.bathroomType;
@@ -163,7 +163,34 @@ registerTool({
     let result = await fetchEmptyRooms(today);
     if (params.propertyName) result = result.filter(r => r.propertyName === params.propertyName);
     const total = result.reduce((s, p) => s + (p.emptyRooms?.length || 0), 0);
-    return { message: `Found ${total} empty rooms across ${result.length} properties.`, result: { properties: result, totalRooms: total } };
+    const compact = result.map(p => ({
+      propertyName: p.propertyName,
+      capacity: p.capacity,
+      occupiedBeds: p.occupiedBeds,
+      bedsLeft: p.bedsLeft,
+      occupancy: p.occupancy,
+      emptyRooms: (p.emptyRooms || []).map(r => ({
+        roomName: r.roomName,
+        roomTypeName: r.roomTypeName,
+        roomCapacity: r.roomCapacity,
+        emptyBedCount: r.emptyBedCount,
+        totalBeds: r.totalBeds,
+      })),
+      fullyEmptyRooms: (p.fullyEmptyRooms || []).map(r => ({
+        roomName: r.roomName,
+        roomTypeName: r.roomTypeName,
+        roomCapacity: r.roomCapacity,
+        emptyBedCount: r.emptyBedCount,
+      })),
+      roomsWithVacancies: (p.roomsWithVacancies || []).map(r => ({
+        roomName: r.roomName,
+        roomTypeName: r.roomTypeName,
+        roomCapacity: r.roomCapacity,
+        emptyBedCount: r.emptyBedCount,
+        totalBeds: r.totalBeds,
+      })),
+    }));
+    return { message: `Found ${total} empty rooms across ${result.length} properties.`, result: { properties: compact, totalRooms: total } };
   },
 });
 
@@ -217,7 +244,7 @@ registerTool({
   permission: 'schedule:read',
   dangerous: false,
   async handler(user, params) {
-    const { prisma } = await import('../lib/prisma');
+    const { prisma } = await import('@/lib/prisma');
     const where = { status: 'overdue' };
     if (params.propertyName) where.propertyName = params.propertyName;
     const tasks = await prisma.scheduledTask.findMany({ where, orderBy: { scheduledStart: 'asc' } });
@@ -236,7 +263,7 @@ registerTool({
   permission: 'schedule:read',
   dangerous: false,
   async handler(user, params) {
-    const { prisma } = await import('../lib/prisma');
+    const { prisma } = await import('@/lib/prisma');
     const where = { status: 'incomplete' };
     if (params.propertyName) where.propertyName = params.propertyName;
     if (params.assigneeName) where.assigneeName = params.assigneeName;
@@ -295,7 +322,7 @@ registerTool({
   permission: 'operations:summary',
   dangerous: false,
   async handler(user) {
-    const { prisma } = await import('../lib/prisma');
+    const { prisma } = await import('@/lib/prisma');
     const [tasks, properties, bathrooms, incomplete, overdue, completed] = await Promise.all([
       prisma.scheduledTask.count(),
       prisma.property.count(),
@@ -318,7 +345,7 @@ registerTool({
   permission: 'uploads:read',
   dangerous: false,
   async handler(user, params) {
-    const { prisma } = await import('../lib/prisma');
+    const { prisma } = await import('@/lib/prisma');
     const attachment = await prisma.chatAttachment.findUnique({ where: { id: params.attachmentId } });
     if (!attachment) throw new Error('Attachment not found');
     if (attachment.status !== 'processed') throw new Error('Attachment is not ready for reading');
@@ -341,7 +368,7 @@ registerTool({
   permission: 'uploads:read',
   dangerous: false,
   async handler(user, params) {
-    const { prisma } = await import('../lib/prisma');
+    const { prisma } = await import('@/lib/prisma');
     const attachment = await prisma.chatAttachment.findUnique({ where: { id: params.attachmentId } });
     if (!attachment) throw new Error('Attachment not found');
     if (attachment.status !== 'processed') throw new Error('Attachment is not ready');
@@ -394,7 +421,7 @@ registerTool({
   permission: 'tasks:batch_create',
   dangerous: true,
   async handler(user, params) {
-    const { prisma } = await import('../lib/prisma');
+    const { prisma } = await import('@/lib/prisma');
     const { proposeTasksFromRows } = await import('./attachments');
 
     const attachment = await prisma.chatAttachment.findUnique({ where: { id: params.attachmentId } });
