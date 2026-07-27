@@ -31,6 +31,23 @@ async function logAgentRunSafe(conversationId, user, status, details) {
       newData: JSON.stringify(details),
     });
   } catch { /* audit is best-effort */ }
+  try {
+    await prisma.agentRun.create({
+      data: {
+        conversationId,
+        userId: user.id || null,
+        userEmail: user.email,
+        status,
+        modelProvider: 'deepseek',
+        modelId: process.env.DEEPSEEK_MODEL || 'deepseek-v4-flash',
+        correlationId: details?.correlationId || null,
+        errorMessage: details?.errorMessage || null,
+        durationMs: details?.durationMs || null,
+        startedAt: details?.startedAt ? new Date(details.startedAt) : new Date(),
+        completedAt: status === 'completed' || status === 'error' ? new Date() : null,
+      },
+    });
+  } catch { /* AgentRun persistence is best-effort */ }
 }
 
 export async function POST(request) {
@@ -105,14 +122,14 @@ export async function POST(request) {
 
     // Non-streaming
     let aiResult;
+    const startedAt = new Date().toISOString();
     try {
       aiResult = await callLLM(message, dbHistory, context, toolSchemas);
     } catch (err) {
       const errMsg = err.message?.slice(0, 150) || '';
       const status = err.status || err.statusCode || 500;
-      const providerCode = err.providerCode?.slice(0, 100) || '';
-      console.error('[Chatbot] LLM error status:', status, 'msg:', errMsg, 'providerCode:', providerCode);
-
+      console.error('[Chatbot] LLM error status:', status, 'msg:', errMsg);
+      await logAgentRunSafe(conv.id, user, 'error', { errorMessage: errMsg, status });
       const safeMessage = classifyAPIError(status, errMsg);
       await safeDb(() => prisma.chatMessage.create({
         data: { conversationId: conv.id, role: 'assistant', content: safeMessage, errorMessage: errMsg },
@@ -120,10 +137,12 @@ export async function POST(request) {
       return NextResponse.json({ error: safeMessage, conversationId: conv.id });
     }
 
+    await logAgentRunSafe(conv.id, user, 'completed', { startedAt, nonStreaming: true });
     return processAIResult(aiResult, conv, user);
   } catch (err) {
     const errMsg = err.message?.slice(0, 200) || '';
     const status = err.status || 500;
+    await logAgentRunSafe(conv?.id || 'unknown', user, 'error', { errorMessage: errMsg, status });
     console.error('[chatbot route] status:', status, 'name:', err.constructor?.name);
     const safeMessage = classifyAPIError(status, errMsg);
     return NextResponse.json({ error: safeMessage, conversationId: conv?.id || null }, { status });
@@ -210,6 +229,7 @@ async function handleStreamingResponse(message, history, context, toolSchemas, u
           console.error('[Stream] Error:', status, errMsg);
           const safeMessage = classifyAPIError(status, errMsg);
           send({ type: 'error', error: safeMessage });
+          await logAgentRunSafe(conv.id, user, 'error', { streaming: true, errorMessage: errMsg, status });
         }
         close();
       })();
