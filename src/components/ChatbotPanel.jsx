@@ -108,6 +108,38 @@ export default function ChatbotPanel({ darkMode, onClose }) {
     } catch { /* */ }
   };
 
+  const renameConversation = async (convId, newTitle) => {
+    if (!newTitle.trim()) return;
+    try {
+      const res = await fetch('/api/chatbot/conversations', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: convId, title: newTitle.trim() }),
+      });
+      if (res.ok) {
+        setConversations(prev => prev.map(c => c.id === convId ? { ...c, title: newTitle.trim() } : c));
+      }
+    } catch { /* */ }
+  };
+
+  const archiveConversation = async (convId, e) => {
+    e.stopPropagation();
+    try {
+      const res = await fetch('/api/chatbot/conversations', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: convId, archived: true }),
+      });
+      if (res.ok) {
+        setConversations(prev => prev.filter(c => c.id !== convId));
+        if (activeConversationId === convId) newChat();
+      }
+    } catch { /* */ }
+  };
+
+  const [renamingId, setRenamingId] = useState(null);
+  const [renameValue, setRenameValue] = useState('');
+
   const addMessage = useCallback((role, text, extra = {}) => {
     setMessages(prev => [...prev, { role, text, id: Date.now(), timestamp: Date.now(), ...extra }]);
   }, []);
@@ -396,11 +428,6 @@ export default function ChatbotPanel({ darkMode, onClose }) {
                 <span className="material-symbols-outlined select-none text-sm">close</span>
               </button>
             </div>
-            {!messagePersistenceAvailable && (
-              <div className={`text-[10px] mb-2 px-2 py-1.5 rounded-lg ${darkMode ? 'bg-amber-500/[0.08] text-amber-400 border border-amber-500/10' : 'bg-amber-50 text-amber-600 border border-amber-100'}`}>
-                <span className="material-symbols-outlined select-none text-xs align-text-bottom">info</span> Message history persistence is unavailable. New conversations will be empty on reload.
-              </div>
-            )}
             {conversations.length === 0 ? (
               <p className={`text-[11px] ${darkMode ? 'text-slate-500' : 'text-slate-400'}`}>No saved conversations yet.</p>
             ) : (
@@ -413,32 +440,49 @@ export default function ChatbotPanel({ darkMode, onClose }) {
                         : (darkMode ? 'hover:bg-white/[0.04] border border-transparent' : 'hover:bg-slate-100 border border-transparent')
                     }`}>
                     <div className="flex-1 min-w-0">
-                      <p className={`text-[11px] font-medium truncate ${darkMode ? 'text-slate-300' : 'text-slate-700'}`}>
-                        Chat {conv.id.slice(-6)}
-                      </p>
+                      {renamingId === conv.id ? (
+                        <input
+                          autoFocus
+                          value={renameValue}
+                          onChange={e => setRenameValue(e.target.value)}
+                          onKeyDown={e => {
+                            if (e.key === 'Enter') { renameConversation(conv.id, renameValue); setRenamingId(null); }
+                            if (e.key === 'Escape') { setRenamingId(null); }
+                          }}
+                          onBlur={() => setRenamingId(null)}
+                          onClick={e => e.stopPropagation()}
+                          className={`w-full text-[11px] font-medium px-2 py-1 rounded-lg outline-none ${darkMode ? 'bg-white/[0.08] text-slate-200 border border-white/[0.10]' : 'bg-white text-slate-700 border border-slate-200'}`}
+                        />
+                      ) : (
+                        <p className={`text-[11px] font-medium truncate ${darkMode ? 'text-slate-300' : 'text-slate-700'}`}>
+                          {conv.title || `Chat ${conv.id.slice(-6)}`}
+                        </p>
+                      )}
                       <p className={`text-[9px] ${darkMode ? 'text-slate-600' : 'text-slate-400'}`}>
                         {FORMAT_DATE(conv.updatedAt || conv.createdAt)}
                       </p>
                     </div>
-                    <button onClick={(e) => deleteConversation(conv.id, e)}
-                      className={`w-5 h-5 rounded flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity ${darkMode ? 'hover:bg-white/10 text-slate-600 hover:text-red-400' : 'hover:bg-slate-200 text-slate-400 hover:text-red-500'}`} title="Delete conversation">
-                      <span className="material-symbols-outlined select-none text-sm">delete</span>
-                    </button>
+                    <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
+                      <button onClick={(e) => { e.stopPropagation(); setRenamingId(conv.id); setRenameValue(conv.title || ''); }}
+                        className={`w-5 h-5 rounded flex items-center justify-center ${darkMode ? 'hover:bg-white/10 text-slate-600 hover:text-slate-400' : 'hover:bg-slate-200 text-slate-400 hover:text-slate-600'}`} title="Rename">
+                        <span className="material-symbols-outlined select-none text-sm">edit</span>
+                      </button>
+                      <button onClick={(e) => archiveConversation(conv.id, e)}
+                        className={`w-5 h-5 rounded flex items-center justify-center ${darkMode ? 'hover:bg-white/10 text-slate-600 hover:text-amber-400' : 'hover:bg-slate-200 text-slate-400 hover:text-amber-500'}`} title="Archive">
+                        <span className="material-symbols-outlined select-none text-sm">archive</span>
+                      </button>
+                      <button onClick={(e) => deleteConversation(conv.id, e)}
+                        className={`w-5 h-5 rounded flex items-center justify-center ${darkMode ? 'hover:bg-white/10 text-slate-600 hover:text-red-400' : 'hover:bg-slate-200 text-slate-400 hover:text-red-500'}`} title="Delete">
+                        <span className="material-symbols-outlined select-none text-sm">delete</span>
+                      </button>
+                    </div>
                   </div>
                 ))}
               </div>
             )}
             <div className="flex gap-1.5 mt-2">
-              <button onClick={newChat} className={`flex-1 rounded-lg py-1.5 text-[10px] font-semibold transition-all cursor-pointer ${darkMode ? 'bg-indigo-500/15 text-indigo-400 hover:bg-indigo-500/25 border border-indigo-500/10' : 'bg-indigo-50 text-indigo-600 hover:bg-indigo-100 border border-indigo-100'}`}>
+              <button onClick={newChat} className={`flex-2 rounded-lg py-1.5 text-[10px] font-semibold transition-all cursor-pointer ${darkMode ? 'bg-indigo-500/15 text-indigo-400 hover:bg-indigo-500/25 border border-indigo-500/10' : 'bg-indigo-50 text-indigo-600 hover:bg-indigo-100 border border-indigo-100'}`}>
                 New chat
-              </button>
-              <button disabled title="Rename is not available — database chat persistence tables are not provisioned"
-                className={`flex-1 rounded-lg py-1.5 text-[10px] font-semibold transition-all cursor-not-allowed ${darkMode ? 'bg-white/[0.02] text-slate-600 border border-white/[0.04]' : 'bg-slate-50 text-slate-300 border border-slate-100'}`}>
-                Rename
-              </button>
-              <button disabled title="Archive is not available — database chat persistence tables are not provisioned"
-                className={`flex-1 rounded-lg py-1.5 text-[10px] font-semibold transition-all cursor-not-allowed ${darkMode ? 'bg-white/[0.02] text-slate-600 border border-white/[0.04]' : 'bg-slate-50 text-slate-300 border border-slate-100'}`}>
-                Archive
               </button>
             </div>
           </div>
