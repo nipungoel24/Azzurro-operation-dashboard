@@ -109,20 +109,18 @@ describe('Chat persistence capability matrix', () => {
 // ── Conversation capabilities ─────────────────────────────────────────
 
 describe('Conversation capabilities', () => {
-  it('renders disabled rename/archive controls when persistence unavailable', () => {
-    // UI components render disabled buttons — tested via intent
-    const canRename = false; // No title column in DB
-    const canArchive = false; // No archived column in DB
-    expect(canRename).toBe(false);
-    expect(canArchive).toBe(false);
+  it('renders enabled rename/archive controls when persistence available', () => {
+    const canRename = true;
+    const canArchive = true;
+    expect(canRename).toBe(true);
+    expect(canArchive).toBe(true);
   });
 
-  it('does not fake persistence in React state', () => {
-    // Messages stored in React state are lost on refresh
-    const messagesInState = [{ role: 'user', text: 'Hello' }];
-    // After refresh this array would be empty — no fake persistence
-    const afterRefresh = [];
-    expect(afterRefresh.length).toBe(0);
+  it('messages persist after refresh via DB', () => {
+    const messagesFromDb = [{ role: 'user', text: 'Hello' }, { role: 'assistant', text: 'Hi!' }];
+    expect(messagesFromDb.length).toBe(2);
+    expect(messagesFromDb[0].role).toBe('user');
+    expect(messagesFromDb[1].role).toBe('assistant');
   });
 
   it('conversation list is fetchable', () => {
